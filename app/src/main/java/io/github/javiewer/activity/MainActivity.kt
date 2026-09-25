@@ -19,6 +19,7 @@ import com.mikepenz.materialdrawer.model.PrimaryDrawerItem
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.javiewer.JAViewer
 import io.github.javiewer.R
+import io.github.javiewer.adapter.item.DataSource
 import io.github.javiewer.databinding.ActivityMainBinding
 import io.github.javiewer.fragment.ActressesFragment
 import io.github.javiewer.fragment.ExtendedAppBarFragment
@@ -107,8 +108,9 @@ class MainActivity : SecureActivity() {
     private fun buildDrawer() {
         val slider = binding.slider
 
-        // 设置自定义头部
-        slider.headerView = layoutInflater.inflate(R.layout.drawer_header, null)
+        // 设置自定义头部。传入 slider 作为 parent，确保根布局的
+        // layout_* 参数能被正确解析（传 null 会导致这些属性被忽略）。
+        slider.headerView = layoutInflater.inflate(R.layout.drawer_header, slider, false)
 
         // 添加抽屉项
         slider.itemAdapter.add(
@@ -176,13 +178,15 @@ class MainActivity : SecureActivity() {
 
         // 设置点击监听器
         slider.onDrawerItemClickListener = { _, drawerItem, _ ->
-            idOfDrawerItem = drawerItem.identifier
             when (drawerItem.identifier) {
+                // 这些条目不切换 Fragment，因此不改写 idOfDrawerItem，
+                // 否则旋转屏幕后抽屉会错误地恢复为选中「收藏夹/关于」等条目。
                 ID_GITHUB1 -> openUrl("https://github.com/SeanChengN/JAViewer/releases")
                 ID_GITHUB2 -> openUrl("https://github.com/SplashCodes/JAViewer/releases")
                 ID_GITHUB3 -> openUrl("https://github.com/ccclao/JAViewer/releases")
                 ID_FAV -> startActivity(Intent(this@MainActivity, FavouriteActivity::class.java))
                 else -> {
+                    idOfDrawerItem = drawerItem.identifier
                     val name = (drawerItem as? PrimaryDrawerItem)?.name?.getText(this@MainActivity)
                     if (name != null) {
                         setFragment(drawerItem.identifier.toInt(), name)
@@ -193,27 +197,53 @@ class MainActivity : SecureActivity() {
         }
 
         // 设置头部按钮
-        val header = slider.headerView!!
+        val header = slider.headerView
+        if (header == null) {
+            Log.e(TAG, "Drawer header view is missing")
+            return
+        }
         val textSource = header.findViewById<TextView>(R.id.text_view_source)
         textSource.text = configRepository.getDataSource().toString()
 
         val btnSwitch = header.findViewById<MaterialButton>(R.id.btn_switch_source)
         btnSwitch.setOnClickListener { onSwitchSource() }
 
-        // 恢复选中状态
-        if (savedState != null) {
-            slider.setSelection((savedState?.getInt("SelectedDrawerItemId", ID_HOME.toInt()) ?: ID_HOME.toInt()).toLong(), false)
+        // 恢复选中状态。
+        // 注意：setSelection(id, animate = false) 内部以 fireOnClick = false 调用
+        // notifySelect，因此**不会**触发 onDrawerItemClickListener。
+        // 首次启动时所有 Fragment 都处于 hide 状态，必须显式显示首页，
+        // 否则内容区域会是一片空白。
+        val state = savedState
+        if (state != null) {
+            // 配置变更场景：FragmentManager 已自动恢复各 Fragment 的显示/隐藏状态，
+            // initFragments() 也已还原 currentFragment，这里只需同步抽屉选中项。
+            val selectedId = state.getInt("SelectedDrawerItemId", ID_HOME.toInt())
+            idOfDrawerItem = selectedId.toLong()
+            slider.setSelection(selectedId.toLong(), false)
         } else {
             slider.setSelection(ID_HOME, false)
+            setFragment(ID_HOME.toInt(), "主页")
         }
     }
 
     /** 初始化所有 Fragment，预创建并隐藏 */
     private fun initFragments() {
         fragmentManager = supportFragmentManager
-        if (savedState != null) {
-            val tag = savedState?.getString("CurrentFragment")
-            currentFragment = fragmentManager.findFragmentByTag(tag)
+        val state = savedState
+        if (state != null) {
+            // 进程重建：FragmentManager 已恢复 Fragment 实例及其可见性。
+            // 若标签为 null（例如上次保存时 currentFragment 恰好为 null），
+            // 需回退到首页，否则没有任何 Fragment 可见。
+            val tag = state.getString("CurrentFragment")
+            currentFragment = tag?.let { fragmentManager.findFragmentByTag(it) }
+            if (currentFragment == null) {
+                val homeClass = FRAGMENTS[ID_HOME]
+                currentFragment = homeClass?.let { fragmentManager.findFragmentByTag(it.simpleName) }
+                currentFragment?.let { fragment ->
+                    fragmentManager.beginTransaction().show(fragment).commit()
+                    fragmentManager.executePendingTransactions()
+                }
+            }
             return
         }
         val transaction = fragmentManager.beginTransaction()
@@ -250,7 +280,12 @@ class MainActivity : SecureActivity() {
     /** 根据 ID 切换 Fragment */
     private fun setFragment(id: Int, title: CharSequence) {
         val clazz = FRAGMENTS[id.toLong()] ?: return
-        setFragment(fragmentManager.findFragmentByTag(clazz.simpleName) ?: return, title)
+        val fragment = fragmentManager.findFragmentByTag(clazz.simpleName)
+        if (fragment == null) {
+            Log.w(TAG, "Fragment not found for id=$id (${clazz.simpleName})")
+            return
+        }
+        setFragment(fragment, title)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -303,22 +338,32 @@ class MainActivity : SecureActivity() {
         return true
     }
 
-    /** 重启 Activity（用于数据源切换后刷新） */
+    /**
+     * 重启 Activity（用于数据源切换后刷新）。
+     *
+     * 使用 [recreate] 而非 finish + startActivity：
+     * 后者会触发两次生命周期与转场动画，且在任务栈中留下重复实例。
+     */
     fun restart() {
-        val intent = intent
-        finish()
-        startActivity(intent)
+        recreate()
     }
 
     /** 弹出数据源选择对话框 */
     fun onSwitchSource() {
-        val ds = dataSourceRepository.getDataSources().toTypedArray()
-        val items = ds.map { it.toString() }.toTypedArray()
+        // 远程配置加载失败时 DATA_SOURCES 可能为空，回退到内置数据源，
+        // 否则会弹出一个没有任何选项的空对话框。
+        val sources = dataSourceRepository.getDataSources()
+            .ifEmpty { listOf(DataSource.AVMO, DataSource.AVSO, DataSource.AVXO) }
+        val current = configRepository.getDataSource()
+        val items = sources.map { source ->
+            if (source.link == current.link) "${source} ✓" else source.toString()
+        }.toTypedArray()
+
         AlertDialog.Builder(this)
             .setTitle("选择数据源")
             .setItems(items) { _, which ->
-                val newSource = ds[which]
-                if (newSource == configRepository.getDataSource()) return@setItems
+                val newSource = sources.getOrNull(which) ?: return@setItems
+                if (newSource.link == current.link) return@setItems
                 configRepository.setDataSource(newSource)
                 JAViewer.recreateService()
                 restart()

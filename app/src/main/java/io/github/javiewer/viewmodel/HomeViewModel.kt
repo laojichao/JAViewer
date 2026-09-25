@@ -7,6 +7,7 @@ import io.github.javiewer.adapter.item.Actress
 import io.github.javiewer.adapter.item.Movie
 import io.github.javiewer.repository.ActressRepository
 import io.github.javiewer.repository.MovieRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +53,15 @@ class HomeViewModel @Inject constructor(
     private var isEnd = false
     private var loadJob: Job? = null
 
+    /**
+     * 请求代次。每次切换标签页/刷新都自增，用于识别并丢弃过期请求的结果。
+     *
+     * 仅靠 [Job.cancel] 不足以避免状态被覆盖：被取消的协程在 `finally`
+     * 中仍会执行，可能把新一轮请求刚设置的 [isLoading] 复位为 false，
+     * 从而让滚动再次触发并发加载。
+     */
+    private var generation = 0
+
     init {
         loadTab(0)
     }
@@ -63,6 +73,7 @@ class HomeViewModel @Inject constructor(
      */
     fun loadTab(tab: Int) {
         loadJob?.cancel()
+        generation++
         _isLoading.value = false
         _errorMessage.value = null
         _currentTab.value = tab
@@ -76,6 +87,7 @@ class HomeViewModel @Inject constructor(
     /** 下拉刷新，重置分页状态并重新加载 */
     fun refresh() {
         loadJob?.cancel()
+        generation++
         _isLoading.value = false
         _errorMessage.value = null
         currentPage = 0
@@ -89,38 +101,59 @@ class HomeViewModel @Inject constructor(
     fun loadNextPage() {
         if (_isLoading.value || isEnd) return
         _isLoading.value = true
+        val tab = _currentTab.value
+        val page = currentPage + 1
+        val requestGeneration = generation
 
         loadJob = viewModelScope.launch {
             try {
-                val page = currentPage + 1
-                when (_currentTab.value) {
+                when (tab) {
                     0, 1, 2 -> {
-                        val newMovies = when (_currentTab.value) {
+                        val newMovies = when (tab) {
                             0 -> movieRepository.getMovies(page)
                             1 -> movieRepository.getReleased(page)
                             else -> movieRepository.getPopular(page)
                         }
+                        // 用户可能在请求期间切换了标签页或下拉刷新，
+                        // 此时丢弃过期结果，否则会把旧数据追加到新列表中造成错乱。
+                        if (requestGeneration != generation) return@launch
                         if (newMovies.isEmpty()) {
                             isEnd = true
                         } else {
-                            _movies.value = _movies.value + newMovies
+                            // 去重：站点分页可能在不同页返回同一影片。
+                            // Compose 的 LazyColumn 以 movie.code 作为 key，
+                            // 重复 key 会直接抛出 IllegalArgumentException 导致崩溃。
+                            val existing = _movies.value.mapTo(HashSet()) { it.code }
+                            _movies.value = _movies.value + newMovies.filter { it.code !in existing }
                             currentPage = page
                         }
                     }
                     3 -> {
                         val newActresses = actressRepository.getActresses(page)
+                        if (requestGeneration != generation) return@launch
                         if (newActresses.isEmpty()) {
                             isEnd = true
                         } else {
-                            _actresses.value = _actresses.value + newActresses
+                            // 同理，女优列表以 name 作为 key，需去重
+                            val existing = _actresses.value.mapTo(HashSet()) { it.name }
+                            _actresses.value =
+                                _actresses.value + newActresses.filter { it.name !in existing }
                             currentPage = page
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _errorMessage.value = e.message ?: "加载失败"
+                if (requestGeneration == generation) {
+                    _errorMessage.value = e.message ?: "加载失败"
+                }
             } finally {
-                _isLoading.value = false
+                // 仅当本次请求仍是最新一轮时才复位加载状态，
+                // 避免被取消的旧请求覆盖新请求刚设置的 isLoading。
+                if (requestGeneration == generation) {
+                    _isLoading.value = false
+                }
             }
         }
     }

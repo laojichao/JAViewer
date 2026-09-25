@@ -15,6 +15,10 @@ import org.jsoup.Jsoup
  */
 class BHLinkProvider : DownloadLinkProvider() {
 
+    private companion object {
+        private const val TAG = "BHLinkProvider"
+    }
+
     override suspend fun search(keyword: String, page: Int): ResponseBody? {
         return if (page == 1) BH.INSTANCE.searchByQuery(keyword) else null
     }
@@ -24,19 +28,25 @@ class BHLinkProvider : DownloadLinkProvider() {
         val rows = Jsoup.parse(htmlContent).getElementsByClass("layui-colla-item fly-box")
         for (row in rows) {
             try {
-                val a = row.getElementsByClass("layui-colla-item").first()?.getElementsByTag("a")?.first() ?: continue
+                val a = row.getElementsByClass("layui-colla-item").first()
+                    ?.getElementsByTag("a")?.first() ?: continue
                 val magnet = a.attr("href")
+                // 使用 getOrNull 而非 get(index)：Jsoup 的 Elements.get 越界时抛
+                // IndexOutOfBoundsException，会导致整条记录被丢弃。
+                val paragraphs = row
+                    .getElementsByClass("layui-colla-content layui-show").first()
+                    ?.getElementsByTag("p")
                 links.add(
                     DownloadLink.create(
                         getTitle(row),
-                        row.getElementsByClass("layui-colla-content layui-show").first()?.getElementsByTag("p")?.get(3)?.text() ?: "",
-                        row.getElementsByClass("layui-colla-content layui-show").first()?.getElementsByTag("p")?.get(2)?.text() ?: "",
+                        paragraphs?.getOrNull(3)?.text() ?: "",
+                        paragraphs?.getOrNull(2)?.text() ?: "",
                         null,
                         magnet
                     )
                 )
             } catch (e: Exception) {
-                Log.e("BHLinkProvider", "Failed to parse download link", e)
+                Log.e(TAG, "Failed to parse download link", e)
             }
         }
         return links

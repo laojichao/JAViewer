@@ -22,6 +22,7 @@ class MovieRepository @Inject constructor(
     private val serviceProvider: Provider<BasicService>
 ) {
     private val service get() = serviceProvider.get()
+
     /**
      * 获取首页影片列表。
      *

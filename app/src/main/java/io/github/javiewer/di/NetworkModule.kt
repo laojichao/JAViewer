@@ -6,19 +6,11 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import io.github.javiewer.JAViewer
 import io.github.javiewer.network.BasicService
-import io.github.javiewer.repository.DataSourceRepository
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.HttpUrl
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
 
 /**
- * Hilt 网络依赖模块，提供 [OkHttpClient] 和 [BasicService] 单例。
- *
- * OkHttpClient 包含域名重写拦截器（将旧域名请求转发到当前域名）
- * 和内存 Cookie 管理器。
+ * Hilt 网络依赖模块，提供 [OkHttpClient] 和 [BasicService]。
  *
  * BasicService 基于当前数据源的 URL 创建，数据源切换后需重建。
  */
@@ -27,44 +19,20 @@ import javax.inject.Singleton
 object NetworkModule {
 
     /**
-     * 提供配置了域名重写拦截器的 OkHttpClient。
+     * 提供全局共享的 [OkHttpClient]。
      *
-     * 拦截器根据 [DataSourceRepository.getHostReplacements] 映射表
-     * 将旧域名请求自动转发到当前域名，确保历史 URL 仍然可用。
+     * 直接复用 [JAViewer.httpClient]，而非新建实例。原因：
+     * 各站点 Retrofit 单例（[io.github.javiewer.network.BTSO] 等）使用的是
+     * `JAViewer.httpClient`，若此处另建实例，两者将拥有**独立的连接池与 CookieJar**，
+     * 导致同一站点在旧版 API 与 Hilt 注入的 [BasicService] 之间丢失会话
+     * （典型表现：验证码通过后换页仍被要求重新验证）。
+     *
+     * 该实例已包含：超时配置、User-Agent、域名重写拦截器（读取
+     * [JAViewer.hostReplacements]）与按 host 存储的 Cookie 管理。
      */
     @Provides
     @Singleton
-    fun provideOkHttpClient(dataSourceRepository: DataSourceRepository): OkHttpClient {
-        return OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                val original = chain.request()
-                val replacements = dataSourceRepository.getHostReplacements()
-                val host = original.url.host
-                val replacement = replacements[host]
-                val url = if (replacement != null) {
-                    original.url.newBuilder().host(replacement).build()
-                } else {
-                    original.url
-                }
-                val request = original.newBuilder()
-                    .url(url)
-                    .header("User-Agent", JAViewer.USER_AGENT)
-                    .build()
-                chain.proceed(request)
-            })
-            .cookieJar(object : CookieJar {
-                private val cookieStore = java.util.concurrent.ConcurrentHashMap<HttpUrl, List<Cookie>>()
-
-                override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                    cookieStore[url] = cookies
-                }
-
-                override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                    return cookieStore[url] ?: emptyList()
-                }
-            })
-            .build()
-    }
+    fun provideOkHttpClient(): OkHttpClient = JAViewer.httpClient
 
     /**
      * 提供 [BasicService] Retrofit 实例。

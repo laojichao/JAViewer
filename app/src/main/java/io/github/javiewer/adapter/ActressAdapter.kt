@@ -42,8 +42,10 @@ class ActressAdapter(
         holder.bind(actress)
         holder.binding.layoutActress.setOnClickListener(ActressClickListener(actress, activity))
         holder.binding.layoutActress.setOnLongClickListener(ActressLongClickListener(actress, activity, configRepository))
-        holder.binding.actressImg.setImageDrawable(null)
-        Glide.with(holder.binding.actressImg.context.applicationContext)
+        // 使用 itemView 而非 applicationContext：Glide.with(View) 会绑定到
+        // 所属 Activity/Fragment 的生命周期，页面销毁时自动取消请求，
+        // 避免请求继续持有 ImageView 造成内存泄漏。
+        Glide.with(holder.itemView)
             .load(actress.imageUrl)
             .placeholder(R.drawable.ic_movie_actresses)
             .diskCacheStrategy(DiskCacheStrategy.ALL)

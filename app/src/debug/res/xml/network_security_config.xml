@@ -1,0 +1,13 @@
+<network-security-config>
+    <!--
+        Debug 专用：额外信任用户安装的证书（含 overridePins），
+        便于通过 Charles/Fiddler/mitmproxy 等工具对 HTTPS 流量做解密调试。
+        该文件按构建变体覆盖 main 中的同名配置，不会进入 release 包。
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" overridePins="true" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

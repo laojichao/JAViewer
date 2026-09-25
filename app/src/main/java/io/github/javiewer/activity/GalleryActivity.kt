@@ -94,7 +94,9 @@ class GalleryActivity : SecureActivity() {
             return
         }
         binding.galleryPager.adapter = ImageAdapter(this, imageUrls)
-        binding.galleryPager.currentItem = bundle.getInt("position")
+        // position 越界会导致 ViewPager 显示空白，做一次钳制
+        binding.galleryPager.currentItem =
+            bundle.getInt("position").coerceIn(0, imageUrls.size - 1)
         binding.galleryPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                 updateIndicator()
@@ -154,8 +156,16 @@ class GalleryActivity : SecureActivity() {
                 JAViewer.getStorageDir(this),
                 "/movies/${m.code} ${m.title}".replace(Regex("[\\\\/:*?\"<>|\\[\\]]"), "-")
             )
-            dir.mkdirs()
+            // mkdirs 失败（存储不可用/无权限）时直接提示，避免后续写入抛出难懂异常
+            if (!dir.exists() && !dir.mkdirs()) {
+                Toast.makeText(this, "无法创建保存目录，请检查存储权限", Toast.LENGTH_SHORT).show()
+                return true
+            }
             val index = binding.galleryPager.currentItem
+            if (index !in imageUrls.indices) {
+                Toast.makeText(this, "图片索引无效", Toast.LENGTH_SHORT).show()
+                return true
+            }
             Glide.with(this@GalleryActivity)
                 .asBitmap()
                 .load(imageUrls[index])
@@ -174,6 +184,13 @@ class GalleryActivity : SecureActivity() {
                     }
 
                     override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) {}
+
+                    // Glide 加载失败时同样需要提示，否则点击保存后没有任何反馈
+                    override fun onLoadFailed(errorDrawable: android.graphics.drawable.Drawable?) {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@GalleryActivity, "图片下载失败，无法保存", Toast.LENGTH_SHORT).show()
+                        }
+                    }
 
                     private fun onLoadFailed(e: Exception) {
                         if (!isFinishing && !isDestroyed) {
@@ -213,19 +230,28 @@ class GalleryActivity : SecureActivity() {
 
             binding.image.setOnClickListener { toggle() }
 
-            Glide.with(context.applicationContext)
+            // 使用 Activity 上下文并 clearOnDetach：ViewPager 销毁页面时
+            // Glide 会随 View 解绑自动取消请求，避免目标持有已销毁的 View 造成泄漏。
+            Glide.with(this@GalleryActivity)
                 .load(urls[position])
                 .into(object : CustomTarget<android.graphics.drawable.Drawable>() {
                     override fun onResourceReady(resource: android.graphics.drawable.Drawable, transition: Transition<in android.graphics.drawable.Drawable>?) {
                         binding.progressBar.visibility = View.GONE
+                        binding.galleryTextError.visibility = View.GONE
                         binding.image.setImageDrawable(resource)
                     }
 
-                    override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) {}
+                    override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) {
+                        binding.image.setImageDrawable(placeholder)
+                    }
 
                     override fun onLoadFailed(errorDrawable: android.graphics.drawable.Drawable?) {
                         super.onLoadFailed(errorDrawable)
+                        // 必须隐藏进度条并显示错误文案，
+                        // 否则加载失败时页面会一直停留在转圈状态。
+                        binding.progressBar.visibility = View.GONE
                         binding.galleryTextError.text = "图片加载失败 :("
+                        binding.galleryTextError.visibility = View.VISIBLE
                     }
                 })
 

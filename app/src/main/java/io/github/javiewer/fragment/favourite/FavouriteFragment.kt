@@ -21,17 +21,24 @@ import kotlinx.coroutines.withContext
  */
 abstract class FavouriteFragment<T : Parcelable> : RecyclerFragment<T, LinearLayoutManager>() {
 
-    /** 重新从数据库加载收藏数据并刷新列表 */
+    /**
+     * 重新从数据库加载收藏数据并刷新列表。
+     *
+     * 由 [io.github.javiewer.activity.FavouriteActivity.update] 遍历所有已添加的
+     * Fragment 调用。注意 ViewPager2 会销毁非当前页的 Fragment 视图，
+     * 此时访问 `viewLifecycleOwner` 会抛出 IllegalStateException，
+     * 因此必须先确认 `view != null`。
+     */
     fun update() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         viewLifecycleOwner.lifecycleScope.launch {
             val newItems = withContext(Dispatchers.IO) { loadItems() }
-            if (isAdded) {
-                val adapter = getAdapter()
-                if (adapter is ItemAdapter<*, *>) {
-                    @Suppress("UNCHECKED_CAST")
-                    (adapter as ItemAdapter<T, *>).setItems(newItems)
-                }
+            // 加载期间视图可能已被销毁
+            if (!isAdded || view == null) return@launch
+            val adapter = getAdapter()
+            if (adapter is ItemAdapter<*, *>) {
+                @Suppress("UNCHECKED_CAST")
+                (adapter as ItemAdapter<T, *>).setItems(newItems)
             }
         }
     }
@@ -43,11 +50,10 @@ abstract class FavouriteFragment<T : Parcelable> : RecyclerFragment<T, LinearLay
         decoration()?.let { mRecyclerView.addItemDecoration(it) }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val items = loadItems()
-            if (isAdded) {
-                val adapter = createAdapter(items)
-                setAdapter(adapter)
-            }
+            // 数据库查询可能耗时，期间视图可能已被销毁
+            val items = withContext(Dispatchers.IO) { loadItems() }
+            if (!isAdded || view == null) return@launch
+            setAdapter(createAdapter(items))
         }
     }
 

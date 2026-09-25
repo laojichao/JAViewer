@@ -62,7 +62,10 @@ fun MovieCard(
                     }
                 },
                 update = { imageView ->
-                    Glide.with(imageView.context)
+                    // Glide 会自行处理同一 ImageView 的请求复用与取消，
+                    // 但必须绑定到宿主生命周期（with(imageView) 走 View 分支），
+                    // 否则列表滚动/页面销毁后请求仍持有 ImageView 造成泄漏。
+                    Glide.with(imageView)
                         .load(movie.coverUrl)
                         .placeholder(R.drawable.ic_general_movie)
                         .diskCacheStrategy(DiskCacheStrategy.ALL)

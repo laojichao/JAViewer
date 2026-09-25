@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
 import android.text.TextUtils
+import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -38,6 +39,8 @@ import java.io.IOException
 class WebViewActivity : SecureActivity() {
 
     companion object {
+        private const val TAG = "WebViewActivity"
+
         /** 允许加载嵌入式视频的可信域名白名单 */
         private val ALLOWED_EMBED_DOMAINS = setOf(
             "javiewer.github.io",
@@ -134,22 +137,24 @@ class WebViewActivity : SecureActivity() {
                         .build()
                     httpClient.newCall(hashRequest).enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
-                            e.printStackTrace()
+                            Log.w(TAG, "hash request failed: ${e.message}")
                         }
                         override fun onResponse(call: Call, response: Response) {
-                            if (isFinishing) {
-                                response.close()
-                                return
-                            }
-                            try {
-                                val json = response.body?.string() ?: return
-                                val obj = Gson().fromJson(json, JsonObject::class.java)
-                                val playBack = obj.get("url").asString
-                                testVideoPlayBack(playBack)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                            } finally {
-                                response.close()
+                            // use{} 保证所有分支下响应体都被关闭，避免连接池泄漏
+                            response.use { resp ->
+                                if (isFinishing || isDestroyed) return
+                                try {
+                                    val json = resp.body?.string() ?: return
+                                    val obj = Gson().fromJson(json, JsonObject::class.java)
+                                    val playBack = obj.get("url")?.asString
+                                    if (playBack.isNullOrEmpty()) {
+                                        Log.w(TAG, "hash response missing 'url' field")
+                                        return
+                                    }
+                                    testVideoPlayBack(playBack)
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Failed to parse hash response", e)
+                                }
                             }
                         }
                     })
@@ -170,29 +175,35 @@ class WebViewActivity : SecureActivity() {
 
     /** 测试视频播放地址可用性，成功后返回 m3u8 URL */
     private fun testVideoPlayBack(url: String) {
-        val request = Request.Builder().url(url).get().build()
+        // 非法 URL 会让 Request.Builder().url() 抛 IllegalArgumentException
+        val request = try {
+            Request.Builder().url(url).get().build()
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Invalid playback url: $url", e)
+            return
+        }
         httpClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                e.printStackTrace()
+                Log.w(TAG, "Playback probe failed: ${e.message}")
             }
+
             override fun onResponse(call: Call, response: Response) {
-                if (isFinishing) {
-                    response.close()
-                    return
-                }
-                if (response.isSuccessful) {
-                    val m3u8Url = response.request.url.toString()
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            val intent = Intent().apply {
-                                putExtra("m3u8", m3u8Url)
+                response.use { resp ->
+                    if (isFinishing || isDestroyed) return
+                    if (resp.isSuccessful) {
+                        // 使用最终 URL（可能经过重定向），resp.request 与 call.request 不同
+                        val m3u8Url = resp.request.url.toString()
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                val intent = Intent().apply {
+                                    putExtra("m3u8", m3u8Url)
+                                }
+                                setResult(RESULT_OK, intent)
+                                finish()
                             }
-                            setResult(RESULT_OK, intent)
-                            finish()
                         }
                     }
                 }
-                response.close()
             }
         })
     }
@@ -205,7 +216,9 @@ class WebViewActivity : SecureActivity() {
     }
 
     override fun onDestroy() {
+        // 先停止加载并解绑 WebViewClient，避免回调在 Activity 销毁后仍持有引用
         binding.webView.stopLoading()
+        binding.webView.webViewClient = WebViewClient()
         binding.webView.destroy()
         super.onDestroy()
     }

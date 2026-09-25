@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <!-- 外部应用专属目录：getExternalFilesDir("cache") -->
     <external-files-path
         name="screenshots"
         path="cache/" />
+    <!-- 内部缓存目录：getExternalFilesDir 返回 null 时的回退路径 -->
+    <cache-path
+        name="internal_cache"
+        path="." />
 </paths>

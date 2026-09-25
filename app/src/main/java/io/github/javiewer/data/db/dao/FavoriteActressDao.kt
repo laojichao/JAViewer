@@ -42,6 +42,14 @@ interface FavoriteActressDao {
     suspend fun insert(actress: FavoriteActressEntity)
 
     /**
+     * 批量插入收藏女优。
+     *
+     * @param actresses 要插入的女优实体列表
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(actresses: List<FavoriteActressEntity>)
+
+    /**
      * 删除指定收藏女优。
      *
      * @param actress 要删除的女优实体

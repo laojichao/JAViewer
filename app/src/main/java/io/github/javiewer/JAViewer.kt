@@ -65,16 +65,67 @@ class JAViewer : Application() {
         @JvmField
         val hostReplacements: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
-        /** 共享 OkHttpClient 实例，配置了 User-Agent 头，供网络 API 服务使用 */
+        /**
+         * 按 host 存储的内存 Cookie 管理器。
+         *
+         * 按 host（而非完整 URL）存储，否则同域不同路径/查询串的请求读不到 Cookie，
+         * 站点会话（验证码、防盗链）会失效。
+         */
+        private val cookieStore =
+            java.util.concurrent.ConcurrentHashMap<String, MutableList<okhttp3.Cookie>>()
+
+        private val sharedCookieJar = object : okhttp3.CookieJar {
+            override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+                val host = url.host
+                synchronized(cookieStore) {
+                    val existing = cookieStore.getOrPut(host) { mutableListOf() }
+                    for (cookie in cookies) {
+                        existing.removeAll { it.name == cookie.name && it.path == cookie.path }
+                        existing.add(cookie)
+                    }
+                }
+            }
+
+            override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> {
+                val now = System.currentTimeMillis()
+                synchronized(cookieStore) {
+                    val cookies = cookieStore[url.host] ?: return emptyList()
+                    cookies.removeAll { it.expiresAt < now }
+                    return cookies.filter { it.matches(url) }
+                }
+            }
+        }
+
+        /**
+         * 全局共享的 OkHttpClient，配置了超时、User-Agent、域名重写与 Cookie 管理。
+         *
+         * 这是应用内**唯一**的客户端实例：旧版路径（[SERVICE] 与各站点 Retrofit 单例）
+         * 与 Hilt 路径（[io.github.javiewer.di.NetworkModule]）共用它，
+         * 确保连接池与 Cookie 全局一致，避免同一站点在两套 API 间丢失会话。
+         *
+         * 域名重写读取 [hostReplacements]，将旧域名请求转发到当前域名。
+         */
         @JvmField
         val httpClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .addInterceptor(okhttp3.Interceptor { chain ->
                 val original = chain.request()
+                val replacement = hostReplacements[original.url.host]
+                val url = if (replacement != null) {
+                    original.url.newBuilder().host(replacement).build()
+                } else {
+                    original.url
+                }
                 val request = original.newBuilder()
+                    .url(url)
                     .header("User-Agent", USER_AGENT)
                     .build()
                 chain.proceed(request)
             })
+            .cookieJar(sharedCookieJar)
             .build()
 
         /**
@@ -89,13 +140,25 @@ class JAViewer : Application() {
          * 重建 [BasicService] 实例，基于当前数据源的 URL。
          * 数据源切换后需调用此方法。
          *
-         * 注意：此方法为旧代码兼容层，使用的是不含域名重写拦截器的 [httpClient]。
-         * 新代码应通过 Hilt 注入 [BasicService]，后者自动包含域名重写和 Cookie 管理。
+         * 使用全局共享的 [httpClient]，已包含域名重写与 Cookie 管理。
+         * 新代码应通过 Hilt 注入 [BasicService]。
          */
+        /**
+         * 数据源代次。
+         *
+         * 每次重建 [SERVICE]（即数据源可能变更）时自增。列表类 Fragment
+         * 用它判断「已缓存的数据是否仍属于当前数据源」：
+         * 若不一致，必须丢弃缓存并重新加载，否则切换数据源后
+         * 用户看到的仍是旧站点的内容。
+         */
+        @JvmField
+        val dataSourceGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
         @JvmStatic
         fun recreateService() {
             val link = getDataSource().link ?: return
             Log.d(TAG, "recreateService: $link")
+            dataSourceGeneration.incrementAndGet()
             SERVICE = retrofit2.Retrofit.Builder()
                 .baseUrl(link)
                 .client(httpClient)
@@ -112,13 +175,18 @@ class JAViewer : Application() {
          */
         @JvmStatic
         fun getStorageDir(context: Context): File {
+            // getExternalFilesDir 在外部存储不可用（未挂载/被移除）时返回 null，
+            // 直接包裹会 NPE，故回退到内部存储的 files 目录。
+            val base = context.getExternalFilesDir(null) ?: context.filesDir
             val dir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                File(context.getExternalFilesDir(null), "JAViewer/")
+                File(base, "JAViewer/")
             } else {
                 @Suppress("DEPRECATION")
                 File(Environment.getExternalStorageDirectory(), "JAViewer/")
             }
-            dir.mkdirs()
+            if (!dir.exists() && !dir.mkdirs()) {
+                Log.w(TAG, "Failed to create storage dir: ${dir.absolutePath}")
+            }
             return dir
         }
 

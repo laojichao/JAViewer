@@ -9,6 +9,8 @@ import io.github.javiewer.data.db.dao.FavoriteActressDao
 import io.github.javiewer.data.db.dao.FavoriteMovieDao
 import io.github.javiewer.data.db.entity.FavoriteActressEntity
 import io.github.javiewer.data.db.entity.FavoriteMovieEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,39 +54,52 @@ class JsonToRoomMigrator @Inject constructor(
         var migrationSucceeded = true
 
         try {
-            // Migrate starred movies
+            // Migrate starred movies（批量插入，避免逐条往返数据库）
             val movies = config.getStarredMovies()
-            for (movie in movies) {
-                movieDao.insert(
-                    FavoriteMovieEntity(
-                        code = movie.code,
-                        title = movie.title,
-                        coverUrl = movie.coverUrl,
-                        date = movie.date,
-                        hot = movie.hot,
-                        link = movie.link
-                    )
+            if (movies.isNotEmpty()) {
+                movieDao.insertAll(
+                    movies.map { movie ->
+                        FavoriteMovieEntity(
+                            code = movie.code,
+                            title = movie.title,
+                            coverUrl = movie.coverUrl,
+                            date = movie.date,
+                            hot = movie.hot,
+                            link = movie.link
+                        )
+                    }
                 )
             }
             Log.i(TAG, "Migrated ${movies.size} starred movies")
 
             // Migrate starred actresses
             val actresses = config.getStarredActresses()
-            for (actress in actresses) {
-                actressDao.insert(
-                    FavoriteActressEntity(
-                        name = actress.name,
-                        imageUrl = actress.imageUrl,
-                        link = actress.link
-                    )
+            if (actresses.isNotEmpty()) {
+                actressDao.insertAll(
+                    actresses.map { actress ->
+                        FavoriteActressEntity(
+                            name = actress.name,
+                            imageUrl = actress.imageUrl,
+                            link = actress.link
+                        )
+                    }
                 )
             }
             Log.i(TAG, "Migrated ${actresses.size} starred actresses")
 
-            // Migrate config values
-            val ds = config.getDataSource()
-            configDataStore.setDataSource(ds.name, ds.link ?: "")
-            configDataStore.setDownloadCounter(config.getDownloadCounter())
+            // Migrate config values。
+            // 注意：仅当 DataStore 中尚无用户选择的数据源时才写入，
+            // 否则会用 JSON 中的旧值覆盖用户当前选择。
+            val prefs = configDataStore.configValues.first()
+            if (prefs.dataSourceLink.isEmpty()) {
+                val ds = config.getDataSource()
+                configDataStore.setDataSource(ds.name, ds.link ?: "")
+            }
+            if (prefs.downloadCounter == 0L) {
+                configDataStore.setDownloadCounter(config.getDownloadCounter())
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Migration failed, will retry next launch", e)
             migrationSucceeded = false

@@ -42,6 +42,14 @@ interface FavoriteMovieDao {
     suspend fun insert(movie: FavoriteMovieEntity)
 
     /**
+     * 批量插入收藏影片。
+     *
+     * @param movies 要插入的影片实体列表
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(movies: List<FavoriteMovieEntity>)
+
+    /**
      * 删除指定收藏影片。
      *
      * @param movie 要删除的影片实体

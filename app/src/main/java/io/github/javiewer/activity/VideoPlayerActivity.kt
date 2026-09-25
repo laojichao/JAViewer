@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,8 +27,9 @@ import io.github.javiewer.util.Media3PlayerImpl
  */
 class VideoPlayerActivity : AppCompatActivity() {
 
-    private lateinit var playerImpl: Media3PlayerImpl
-    private lateinit var playerView: PlayerView
+    /** 可能为 null：URL 缺失时会在 onCreate 中提前 finish，此时播放器尚未创建 */
+    private var playerImpl: Media3PlayerImpl? = null
+    private var playerView: PlayerView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,20 +46,27 @@ class VideoPlayerActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_video_player)
 
-        val videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL) ?: run { finish(); return }
+        val videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL)
+        if (videoUrl.isNullOrEmpty()) {
+            Toast.makeText(this, "视频地址无效", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
 
-        playerView = findViewById(R.id.player_view)
+        val view = findViewById<PlayerView>(R.id.player_view)
+        playerView = view
         val titleText = findViewById<TextView>(R.id.text_title)
         val backButton = findViewById<ImageButton>(R.id.button_back)
 
         titleText.text = title
         backButton.setOnClickListener { finish() }
 
-        playerImpl = Media3PlayerImpl(this)
-        playerView.player = playerImpl.getPlayer()
+        val impl = Media3PlayerImpl(this)
+        playerImpl = impl
+        view.player = impl.getPlayer()
 
-        playerImpl.getPlayer().addListener(object : Player.Listener {
+        impl.getPlayer().addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     finish()
@@ -65,23 +74,27 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
         })
 
-        playerImpl.setMediaUrl(videoUrl)
+        impl.setMediaUrl(videoUrl)
     }
 
     override fun onPause() {
         super.onPause()
-        playerImpl.pause()
-        playerView.onPause()
+        playerImpl?.pause()
+        playerView?.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        playerView.onResume()
-        playerImpl.resume()
+        playerView?.onResume()
+        playerImpl?.resume()
     }
 
     override fun onDestroy() {
-        playerImpl.release()
+        // 先解绑 PlayerView 再释放播放器，避免 PlayerView 持有已释放的播放器
+        playerView?.player = null
+        playerImpl?.release()
+        playerImpl = null
+        playerView = null
         super.onDestroy()
     }
 

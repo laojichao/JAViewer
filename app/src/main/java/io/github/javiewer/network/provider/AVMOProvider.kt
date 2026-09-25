@@ -120,11 +120,15 @@ object AVMOProvider {
         val info = document.select("div.info").first()
         if (info != null) {
             for (p in info.select("p:not([class*=header]):has(span:not([class=genre]))")) {
+                // 无冒号的行（如纯文本备注）不应被当作键值对，否则会产生空 key 的条目
                 val strings = p.text().split(":", limit = 2)
+                if (strings.size < 2) continue
+                val name = strings[0].trim()
+                if (name.isEmpty()) continue
                 headers.add(
                     MovieDetail.Header.create(
-                        strings[0].trim(),
-                        strings.getOrNull(1)?.trim() ?: "",
+                        name,
+                        strings[1].trim(),
                         null
                     )
                 )

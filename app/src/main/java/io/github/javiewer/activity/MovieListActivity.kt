@@ -3,6 +3,7 @@ package io.github.javiewer.activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.javiewer.R
 import io.github.javiewer.databinding.ActivityMovieListBinding
@@ -43,16 +44,18 @@ class MovieListActivity : SecureActivity() {
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.title = intent.getStringExtra("title")
+        supportActionBar?.title = intent.getStringExtra("title") ?: ""
 
         if (savedInstanceState == null) {
             val url = intent.getStringExtra("url")
             if (url.isNullOrEmpty()) {
+                // 缺少必要参数时给出明确反馈而非静默退出
+                Toast.makeText(this, "页面参数无效", Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
             val fragment = MovieListFragment().apply {
-                arguments = Bundle().apply { putString("link", url) }
+                arguments = Bundle().apply { putString(MovieListFragment.ARG_LINK, url) }
             }
             supportFragmentManager.beginTransaction()
                 .replace(R.id.content_query, fragment)

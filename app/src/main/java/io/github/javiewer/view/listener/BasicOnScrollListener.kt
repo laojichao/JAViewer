@@ -31,8 +31,13 @@ abstract class BasicOnScrollListener<I>(
     private var currentPage = 0
     private var token = 0L
     private var end = false
-    private var cancelled = false
     private var loadJob: Job? = null
+
+    /** 视图是否已销毁；销毁后不再触发任何加载或 UI 更新 */
+    private var cancelled = false
+
+    /** 数据源已耗尽（loadData 返回 null），不再继续请求 */
+    private var exhausted = false
 
     /** 视图销毁时调用，取消进行中的网络请求 */
     fun onViewDestroyed() {
@@ -46,6 +51,7 @@ abstract class BasicOnScrollListener<I>(
         loadThreshold = 5
         currentPage = 0
         end = false
+        exhausted = false
         loadJob?.cancel()
         val oldSize = getItems().size
         if (oldSize > 0) {
@@ -84,16 +90,22 @@ abstract class BasicOnScrollListener<I>(
 
     /**
      * 触发刷新，重置状态并加载第一页。
+     *
+     * 注意顺序：必须先 [reset] 再置位 loading。
+     * [reset] 内部会把 loading 复位为 false，若先置位则会被其覆盖，
+     * 导致刷新请求尚未返回时滚动又能触发一次并发加载。
      */
     fun refresh() {
-        setLoading(true)
         reset()
+        setLoading(true)
         onLoad(System.currentTimeMillis().also { token = it })
     }
 
     /** 执行分页加载 */
     private fun onLoad(requestToken: Long) {
         val page = currentPage
+        // 取消上一个未完成的请求，避免请求堆积与连接浪费
+        loadJob?.cancel()
         loadJob = scope.launch {
             try {
                 val body = loadData(page + 1)
@@ -102,10 +114,20 @@ abstract class BasicOnScrollListener<I>(
                     if (body != null) {
                         body.use { onResult(it) }
                         currentPage++
+                    } else {
+                        // 返回 null 表示该页不受支持（如部分站点仅提供第一页）。
+                        // 必须停止继续加载，否则每次滚动都会重复请求同一页。
+                        // 注意：不能只依赖 isEnd()，因为 EndlessOnScrollListener
+                        // 会将其覆盖为恒 false，故使用独立的 exhausted 标志。
+                        exhausted = true
                     }
                     setLoading(false)
                     if (!cancelled) getRefreshLayout().isRefreshing = false
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 协程取消属于正常控制流，必须重新抛出，
+                // 否则会破坏结构化并发并可能更新已失效的 UI 状态。
+                throw e
             } catch (e: Throwable) {
                 if (cancelled) return@launch
                 if (requestToken == token && page == currentPage) {
@@ -125,6 +147,7 @@ abstract class BasicOnScrollListener<I>(
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
         super.onScrolled(recyclerView, dx, dy)
+        if (cancelled || exhausted) return
         if (!isLoading && !isEnd() && canLoadMore(recyclerView)) {
             isLoading = true
             onLoad(System.currentTimeMillis().also { token = it })
@@ -133,21 +156,31 @@ abstract class BasicOnScrollListener<I>(
 
     /**
      * 判断是否可以加载更多数据。
-     * 当剩余可见项少于 [loadThreshold] 时触发。
+     *
+     * 触发条件：剩余未显示项数量不超过 [loadThreshold]（即已滚动到接近底部）。
+     * 等价于 `lastVisible >= totalCount - loadThreshold - 1`。
      */
     fun canLoadMore(recyclerView: RecyclerView): Boolean {
         val lm = getLayoutManager()
-        val visibleCount = recyclerView.childCount
         val totalCount = lm.itemCount
+        if (totalCount == 0) return false
+        val visibleCount = recyclerView.childCount
         val firstVisible = when (lm) {
             is StaggeredGridLayoutManager -> {
+                // 取各列首个可见位置的最小值，代表列表最靠前的可见项。
+                // 空列会返回 NO_POSITION，必须先过滤掉，否则 min() 恒为 -1。
                 val positions = lm.findFirstVisibleItemPositions(null)
-                if (positions.isEmpty()) return false else positions[0]
+                    .filter { it != RecyclerView.NO_POSITION }
+                if (positions.isEmpty()) return false
+                positions.min()
             }
             is GridLayoutManager -> lm.findFirstVisibleItemPosition()
             is LinearLayoutManager -> lm.findFirstVisibleItemPosition()
             else -> 0
         }
+        if (firstVisible == RecyclerView.NO_POSITION) return false
+        // 布局尚未完成时 childCount 可能为 0，此时不触发加载
+        if (visibleCount == 0) return false
         return (totalCount - visibleCount) <= (firstVisible + loadThreshold)
     }
 

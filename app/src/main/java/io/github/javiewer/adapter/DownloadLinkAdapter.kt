@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -37,6 +38,10 @@ class DownloadLinkAdapter(
     private val provider: DownloadLinkProvider
 ) : ItemAdapter<DownloadLink, DownloadLinkAdapter.ViewHolder>(items) {
 
+    private companion object {
+        private const val TAG = "DownloadLinkAdapter"
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = LayoutDownloadBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return ViewHolder(binding)
@@ -62,28 +67,34 @@ class DownloadLinkAdapter(
                     text = "正在获取磁力链接"
                     setPadding((16 * density).toInt(), 0, 0, 0)
                 })
+                val linkUrl = link.link
+                val scope = (act as? AppCompatActivity)?.lifecycleScope
+                if (linkUrl.isNullOrEmpty() || scope == null) {
+                    Toast.makeText(act, "该资源暂无详情链接", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 val dialog = AlertDialog.Builder(act)
                     .setTitle("请稍后")
                     .setView(layout)
                     .setCancelable(false)
                     .show()
-                val linkUrl = link.link ?: run {
-                    if (!act.isFinishing && !act.isDestroyed) dialog.dismiss()
-                    return@setOnClickListener
-                }
-                val scope = (act as? AppCompatActivity)?.lifecycleScope ?: run {
-                    if (!act.isFinishing && !act.isDestroyed) dialog.dismiss()
-                    return@setOnClickListener
-                }
                 scope.launch {
                     try {
                         val body = provider.get(linkUrl)
                         val magnetLink = provider.parseMagnetLink(body?.string() ?: "")
                         onMagnetGet(magnetLink?.magnetLink)
-                    } catch (e: Throwable) {
-                        e.printStackTrace()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to fetch magnet link", e)
+                        onMagnetGet(null)
+                    } finally {
+                        // 放在 finally 中，确保协程被取消时对话框同样关闭，
+                        // 否则 Activity 销毁后对话框窗口会泄漏。
+                        if (!act.isFinishing && !act.isDestroyed && dialog.isShowing) {
+                            dialog.dismiss()
+                        }
                     }
-                    if (!act.isFinishing && !act.isDestroyed) dialog.dismiss()
                 }
             } else {
                 onMagnetGet(link.getMagnetLinkStr())

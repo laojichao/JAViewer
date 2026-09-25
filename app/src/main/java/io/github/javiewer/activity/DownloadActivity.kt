@@ -50,8 +50,10 @@ class DownloadActivity : SecureActivity() {
         binding.downloadViewPager.adapter = adapter
         binding.downloadTabs.setupWithViewPager(binding.downloadViewPager)
 
-        if (savedInstanceState != null) return  // Don't re-increment on config change
+        // 配置变更（如旋转屏幕）时不重复计数
+        if (savedInstanceState != null) return
         var downloadCounter = viewModel.getDownloadCounter()
+        // -1 表示用户已选择「不再显示」捐赠提示
         if (downloadCounter == -1L) return
         downloadCounter++
         viewModel.setDownloadCounter(downloadCounter)

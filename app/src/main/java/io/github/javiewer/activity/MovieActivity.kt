@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -40,6 +41,7 @@ import io.github.javiewer.repository.ConfigRepository
 import io.github.javiewer.util.UiState
 import io.github.javiewer.view.ViewUtil
 import io.github.javiewer.viewmodel.MovieDetailViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -58,6 +60,10 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class MovieActivity : SecureActivity() {
+
+    private companion object {
+        private const val TAG = "MovieActivity"
+    }
 
     @Inject lateinit var configRepository: ConfigRepository
     private lateinit var binding: ActivityMovieBinding
@@ -101,19 +107,33 @@ class MovieActivity : SecureActivity() {
                                 Glide.with(this@MovieActivity).load(state.data.coverUrl).into(binding.toolbarLayoutBackground)
                             }
                             is UiState.Error -> {
+                                // 失败时必须停止进度动画，否则页面会一直转圈且内容不可见
+                                hideDetailProgress()
                                 Toast.makeText(this@MovieActivity, state.message, Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
                 }
                 launch {
-                    viewModel.starred.collect { isStarred ->
-                        if (isStarred) {
-                            mStarButton?.setIcon(R.drawable.ic_menu_star)
-                            mStarButton?.title = "取消收藏"
-                        } else {
-                            mStarButton?.setIcon(R.drawable.ic_menu_star_border)
-                            mStarButton?.title = "收藏"
+                    viewModel.starred.collect { applyStarState(it) }
+                }
+                launch {
+                    viewModel.starToggleEvents.collect { isStarred ->
+                        if (isFinishing || isDestroyed) return@collect
+                        val root = binding.movieContent.root
+                        Snackbar.make(
+                            root,
+                            if (isStarred) "已收藏" else "已取消收藏",
+                            Snackbar.LENGTH_LONG
+                        ).show()
+                        FavouriteActivity.update()
+                    }
+                }
+                launch {
+                    viewModel.toggleErrorMessage.collect { message ->
+                        if (message != null && !isFinishing && !isDestroyed) {
+                            Toast.makeText(this@MovieActivity, message, Toast.LENGTH_SHORT).show()
+                            viewModel.clearToggleError()
                         }
                     }
                 }
@@ -131,8 +151,38 @@ class MovieActivity : SecureActivity() {
         viewModel.loadStarStatus(movie)
     }
 
-    /** 展示影片详情信息 */
+    /**
+     * 应用收藏状态到菜单图标与标题。
+     *
+     * 菜单可能尚未创建（[mStarButton] 为 null），此时静默跳过；
+     * [onCreateOptionsMenu] 会调用本方法补一次状态。
+     */
+    private fun applyStarState(isStarred: Boolean) {
+        val button = mStarButton ?: return
+        if (isStarred) {
+            button.setIcon(R.drawable.ic_menu_star)
+            button.title = "取消收藏"
+        } else {
+            button.setIcon(R.drawable.ic_menu_star_border)
+            button.title = "收藏"
+        }
+    }
+
+    /** 已渲染过的详情数据，用于避免重复渲染 */
+    private var renderedDetail: MovieDetail? = null
+
+    /**
+     * 展示影片详情信息。
+     *
+     * StateFlow 在 [repeatOnLifecycle] 重新进入 STARTED 时会重发当前值，
+     * 因此本方法可能被多次调用。重复渲染不仅浪费（重建全部适配器、
+     * 重置内嵌列表滚动位置），还会因 `root.y += 40dp` 的累加
+     * 导致内容每次回到前台都向下偏移。这里用 [renderedDetail] 去重。
+     */
     private fun displayInfo(detail: MovieDetail) {
+        if (renderedDetail === detail) return
+        renderedDetail = detail
+
         val contentBinding = binding.movieContent
         val headersBinding = contentBinding.movieHeaders
         val screenshotsBinding = contentBinding.movieScreenshots
@@ -195,16 +245,33 @@ class MovieActivity : SecureActivity() {
             }
         }
 
-        binding.movieProgressBar.animate().setDuration(200).alpha(0f).setListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                binding.movieProgressBar.visibility = View.GONE
-            }
-        }).start()
+        hideDetailProgress()
 
         contentBinding.root.visibility = View.VISIBLE
         contentBinding.root.y = contentBinding.root.y + (40 * resources.displayMetrics.density)
         contentBinding.root.alpha = 0f
         contentBinding.root.animate().translationY(0f).alpha(1f).setDuration(500).start()
+    }
+
+    /**
+     * 淡出并隐藏详情加载进度条（成功与失败路径共用）。
+     *
+     * 动画结束回调必须同时监听 `onAnimationEnd` 与 `onAnimationCancel`：
+     * 若用户在此 200ms 内返回，动画会被取消而不触发 end 回调，
+     * 进度条将永远停留在 VISIBLE（alpha 已为 0，不可见但仍参与布局）。
+     */
+    private fun hideDetailProgress() {
+        val bar = binding.movieProgressBar
+        if (bar.visibility != View.VISIBLE) return
+        bar.animate().setDuration(200).alpha(0f).setListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                bar.visibility = View.GONE
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+                bar.visibility = View.GONE
+            }
+        }).start()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -218,39 +285,28 @@ class MovieActivity : SecureActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.movie, menu)
         mStarButton = menu.findItem(R.id.action_star)
-        // Star status is loaded async via loadStarStatus() in onCreate
+        // 菜单在 onResume 阶段创建，可能晚于 loadStarStatus() 完成，
+        // 此时 collect 回调已执行但 mStarButton 仍为 null。这里补一次同步，
+        // 否则已收藏的影片会错误显示为未收藏图标。
+        applyStarState(viewModel.starred.value)
         mStarButton?.setOnMenuItemClickListener {
             viewModel.toggleStarMovie(movie)
             true
         }
 
-        // Show Snackbar feedback for toggle actions
-        lifecycleScope.launch {
-            var isFirstEmission = true
-            viewModel.starred.collect { isStarred ->
-                if (isFirstEmission) {
-                    isFirstEmission = false
-                    return@collect
-                }
-                val root = binding.movieContent.root
-                if (isStarred) {
-                    Snackbar.make(root, "已收藏", Snackbar.LENGTH_LONG).show()
-                } else {
-                    Snackbar.make(root, "已取消收藏", Snackbar.LENGTH_LONG).show()
-                }
-                FavouriteActivity.update()
-            }
-        }
-
         menu.findItem(R.id.action_share)?.setOnMenuItemClickListener {
             try {
+                // getExternalFilesDir 可能返回 null（存储不可用），回退到内部 cacheDir
                 val cacheDir = getExternalFilesDir("cache") ?: cacheDir
                 val cache = File(cacheDir, "screenshot")
                 val screenshot = getScreenBitmap()
-                FileOutputStream(cache).use { os ->
-                    screenshot.compress(Bitmap.CompressFormat.JPEG, 100, os)
+                try {
+                    FileOutputStream(cache).use { os ->
+                        screenshot.compress(Bitmap.CompressFormat.JPEG, 100, os)
+                    }
+                } finally {
+                    screenshot.recycle()
                 }
-                screenshot.recycle()
                 val uri = FileProvider.getUriForFile(applicationContext, "io.github.javiewer.fileprovider", cache)
                 val intent = Intent(Intent.ACTION_SEND)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -344,23 +400,24 @@ class MovieActivity : SecureActivity() {
         lifecycleScope.launch {
             try {
                 val result = PSVS.INSTANCE.search(movie.code)
+                if (isFinishing || isDestroyed) return@launch
                 if (result.success && result.response.videos.isNotEmpty()) {
                     video = result.response.videos[0]
-                    if (!isFinishing && !isDestroyed) {
-                        onFound()
-                    }
+                    onFound()
                 } else {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this@MovieActivity, "该影片暂无可用视频源", Toast.LENGTH_LONG).show()
-                    }
+                    Toast.makeText(this@MovieActivity, "该影片暂无可用视频源", Toast.LENGTH_LONG).show()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w(TAG, "Failed to search video source for ${movie.code}", e)
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this@MovieActivity, "获取视频源失败，请重试，或使用科学上网", Toast.LENGTH_LONG).show()
                 }
+            } finally {
+                // 放在 finally 中，确保协程取消（如 Activity 销毁）时对话框也被关闭
+                dismissProgress()
             }
-            dismissProgress()
         }
     }
 

@@ -1,7 +1,9 @@
 package io.github.javiewer.fragment
 
 import android.os.Bundle
+import android.util.Log
 import android.view.View
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import io.github.javiewer.adapter.DownloadLinkAdapter
@@ -19,6 +21,10 @@ import okhttp3.ResponseBody
  */
 class DownloadFragment : RecyclerFragment<DownloadLink, LinearLayoutManager>() {
 
+    private companion object {
+        private const val TAG = "DownloadFragment"
+    }
+
     private var provider: DownloadLinkProvider? = null
     private var keyword: String = ""
 
@@ -32,7 +38,14 @@ class DownloadFragment : RecyclerFragment<DownloadLink, LinearLayoutManager>() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setLayoutManager(LinearLayoutManager(context))
-        val p = provider ?: return
+        val p = provider
+        if (p == null) {
+            // 未知 provider 名称：明确提示而非留下空白页面
+            Log.e(TAG, "Unknown download provider: ${arguments?.getString("provider")}")
+            Toast.makeText(context, "不支持的下载源", Toast.LENGTH_SHORT).show()
+            mRefreshLayout.isRefreshing = false
+            return
+        }
         setAdapter(DownloadLinkAdapter(getItems(), activity, p))
         mRecyclerView.addItemDecoration(DownloadItemDecoration())
 
@@ -47,10 +60,10 @@ class DownloadFragment : RecyclerFragment<DownloadLink, LinearLayoutManager>() {
 
             override fun onResult(response: ResponseBody) {
                 super.onResult(response)
-                val downloads: List<DownloadLink>
-                try {
-                    downloads = provider?.parseDownloadLinks(response.string()) ?: return
+                val downloads = try {
+                    provider?.parseDownloadLinks(response.string()) ?: return
                 } catch (e: Exception) {
+                    Log.w(TAG, "Failed to parse download links", e)
                     return
                 }
                 val pos = getItems().size
@@ -61,12 +74,22 @@ class DownloadFragment : RecyclerFragment<DownloadLink, LinearLayoutManager>() {
                     getAdapter()?.notifyItemRangeInserted(pos, downloads.size)
                 }
             }
+
+            override fun onExceptionCaught(t: Throwable) {
+                super.onExceptionCaught(t)
+                Log.w(TAG, "Failed to load download page", t)
+                if (getItems().isEmpty() && isAdded) {
+                    Toast.makeText(context, "搜索失败，请检查网络后重试", Toast.LENGTH_SHORT).show()
+                }
+            }
         })
 
-        mRefreshLayout.post {
-            mRefreshLayout.isRefreshing = true
-            getOnRefreshListener()?.onRefresh()
+        // 仅在结果为空时自动搜索，避免视图重建后清空已恢复的结果
+        if (isItemsEmpty()) {
+            mRefreshLayout.post {
+                mRefreshLayout.isRefreshing = true
+                getOnRefreshListener()?.onRefresh()
+            }
         }
-
     }
 }

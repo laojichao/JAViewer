@@ -34,7 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,14 +180,25 @@ private fun MovieList(
 ) {
     val listState = rememberLazyListState()
 
-    // Infinite scroll detection
+    // 去重：LazyColumn 的 key 必须唯一，重复 key 会抛 IllegalArgumentException 崩溃。
+    // 放在 remember 中按 movies 缓存，避免每次重组都重新遍历列表。
+    val uniqueMovies = remember(movies) { movies.distinctBy { it.code } }
+
+    // 无限滚动检测。
+    // 用 rememberUpdatedState 持有最新回调与加载状态：
+    // LaunchedEffect 的 key 仅为 listState，若直接捕获 isLoading/onLoadMore，
+    // 协程内会一直使用首次组合时的旧值（stale closure），
+    // 导致加载中仍反复触发请求或回调失效。
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    val currentIsLoading by rememberUpdatedState(isLoading)
+
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo }
             .collect { layoutInfo ->
                 val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 val totalItems = layoutInfo.totalItemsCount
-                if (lastVisible >= totalItems - 5 && !isLoading) {
-                    onLoadMore()
+                if (totalItems > 0 && lastVisible >= totalItems - 5 && !currentIsLoading) {
+                    currentOnLoadMore()
                 }
             }
     }
@@ -208,7 +221,7 @@ private fun MovieList(
                 contentPadding = PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(movies, key = { it.code }) { movie ->
+                items(uniqueMovies, key = { it.code }) { movie ->
                     MovieCard(
                         movie = movie,
                         onClick = { onMovieClick(movie) }
@@ -241,14 +254,20 @@ private fun ActressList(
 ) {
     val gridState = rememberLazyGridState()
 
-    // Infinite scroll detection
+    // 同 MovieList：按 actresses 缓存去重结果
+    val uniqueActresses = remember(actresses) { actresses.distinctBy { it.name } }
+
+    // 使用 rememberUpdatedState 避免捕获过期状态
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+    val currentIsLoading by rememberUpdatedState(isLoading)
+
     LaunchedEffect(gridState) {
         snapshotFlow { gridState.layoutInfo }
             .collect { layoutInfo ->
                 val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 val totalItems = layoutInfo.totalItemsCount
-                if (lastVisible >= totalItems - 5 && !isLoading) {
-                    onLoadMore()
+                if (totalItems > 0 && lastVisible >= totalItems - 5 && !currentIsLoading) {
+                    currentOnLoadMore()
                 }
             }
     }
@@ -273,7 +292,7 @@ private fun ActressList(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(actresses, key = { it.name }) { actress ->
+                items(uniqueActresses, key = { it.name }) { actress ->
                     ActressCard(
                         actress = actress,
                         onClick = { onActressClick(actress) },

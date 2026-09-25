@@ -4,9 +4,11 @@
 /.idea/workspace.xml
 /.idea/libraries
 .DS_Store
-/build
+# 所有模块的构建输出（根目录与 app/ 等）
+build/
 /captures
 /gradle/wrapper
 /.idea
 /JAViewer.iml
-java_pid17412.hprof
+# JVM 崩溃堆转储
+*.hprof

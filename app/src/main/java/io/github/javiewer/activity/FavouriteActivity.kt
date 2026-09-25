@@ -27,13 +27,22 @@ class FavouriteActivity : SecureActivity() {
 
         /**
          * 通知收藏夹刷新数据。从其他 Activity（如 MovieActivity）调用。
+         *
+         * 必须递归查找：收藏页的 Fragment 由 ViewPager2 的 FragmentStateAdapter
+         * 托管，属于子 FragmentManager，不在顶层 `fragments` 列表中。
          */
         @JvmStatic
         fun update() {
             val activity = sInstance?.get() ?: return
-            // 通过 FragmentManager 查找已创建的 FavouriteFragment 实例
-            for (fragment in activity.supportFragmentManager.fragments) {
+            notifyFragments(activity.supportFragmentManager)
+        }
+
+        /** 递归遍历 FragmentManager，通知所有 FavouriteFragment 刷新 */
+        private fun notifyFragments(manager: androidx.fragment.app.FragmentManager) {
+            for (fragment in manager.fragments) {
                 (fragment as? FavouriteFragment<*>)?.update()
+                // 继续深入子 FragmentManager（如 ViewPager2 内部）
+                notifyFragments(fragment.childFragmentManager)
             }
         }
     }
@@ -52,8 +61,8 @@ class FavouriteActivity : SecureActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         mAdapter = ViewPagerAdapter2(this)
-        mAdapter?.addFragment(FavouriteMovieFragment(), "作品")
-        mAdapter?.addFragment(FavouriteActressFragment(), "女优")
+        mAdapter?.addFragment(FavouriteMovieFragment::class.java, "作品")
+        mAdapter?.addFragment(FavouriteActressFragment::class.java, "女优")
 
         binding.favouriteViewPager.adapter = mAdapter
 
@@ -75,7 +84,11 @@ class FavouriteActivity : SecureActivity() {
         binding.favouriteViewPager.registerOnPageChangeCallback(
             object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(position: Int) {
-                    binding.bottomNavigation.menu.getItem(position).isChecked = true
+                    // 菜单项数量与页面数不一致时 getItem 会抛 IndexOutOfBoundsException
+                    val menu = binding.bottomNavigation.menu
+                    if (position in 0 until menu.size()) {
+                        menu.getItem(position).isChecked = true
+                    }
                 }
             }
         )
@@ -90,8 +103,8 @@ class FavouriteActivity : SecureActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         mAdapter = null
         if (sInstance?.get() === this) sInstance = null
+        super.onDestroy()
     }
 }

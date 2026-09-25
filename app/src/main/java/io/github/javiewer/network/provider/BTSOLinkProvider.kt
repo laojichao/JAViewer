@@ -15,6 +15,10 @@ import org.jsoup.Jsoup
  */
 class BTSOLinkProvider : DownloadLinkProvider() {
 
+    private companion object {
+        private const val TAG = "BTSOLinkProvider"
+    }
+
     override suspend fun search(keyword: String, page: Int): ResponseBody {
         return BTSO.INSTANCE.search(keyword, page)
     }
@@ -35,7 +39,7 @@ class BTSOLinkProvider : DownloadLinkProvider() {
                     )
                 )
             } catch (e: Exception) {
-                Log.w("BTSOLinkProvider", "Failed to parse row", e)
+                Log.w(TAG, "Failed to parse row", e)
             }
         }
         return links
@@ -46,6 +50,11 @@ class BTSOLinkProvider : DownloadLinkProvider() {
     }
 
     override fun parseMagnetLink(htmlContent: String): MagnetLink {
-        return MagnetLink.create(Jsoup.parse(htmlContent).getElementsByClass("magnet-link").first()?.text())
+        val link = Jsoup.parse(htmlContent)
+            .getElementsByClass("magnet-link").first()?.text()
+        if (link.isNullOrEmpty()) {
+            Log.w(TAG, "No magnet link found in detail page")
+        }
+        return MagnetLink.create(link)
     }
 }

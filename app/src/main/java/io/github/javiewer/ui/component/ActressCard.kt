@@ -57,7 +57,8 @@ fun ActressCard(
                 }
             },
             update = { imageView ->
-                Glide.with(imageView.context)
+                // 绑定到 View 的生命周期，页面销毁/列表回收时自动取消请求
+                Glide.with(imageView)
                     .load(actress.imageUrl)
                     .placeholder(R.drawable.ic_movie_actresses)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)

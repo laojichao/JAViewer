@@ -43,9 +43,10 @@ open class MovieAdapter(
             intent.putExtra("movie", movie)
             act.startActivity(intent)
         }
-        holder.binding.movieCover.setImageDrawable(null)
-        Glide.with(holder.binding.movieCover)
+        // 用 placeholder 占位，避免 ViewHolder 复用时短暂显示上一项的封面
+        Glide.with(holder.itemView)
             .load(movie.coverUrl)
+            .placeholder(android.R.color.transparent)
             .into(holder.binding.movieCover)
         holder.binding.movieHot.visibility = if (movie.hot && showIfHot) View.VISIBLE else View.GONE
     }

@@ -6,8 +6,10 @@ import io.github.javiewer.adapter.item.Actress
 import io.github.javiewer.adapter.item.DataSource
 import io.github.javiewer.adapter.item.Movie
 import java.io.File
-import java.io.FileReader
-import java.io.FileWriter
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 
 /**
  * 用户配置管理类，负责收藏夹和用户偏好的 JSON 文件持久化。
@@ -98,13 +100,20 @@ class Configurations {
             return try {
                 // 确保父目录存在
                 f.parentFile?.mkdirs()
-                // 先写入临时文件，再原子重命名，防止崩溃导致文件损坏
+                // 先写入临时文件，再原子重命名，防止崩溃导致文件损坏。
+                // 显式指定 UTF-8：FileWriter 使用平台默认编码，在非 UTF-8 环境下
+                // 中文标题会被写成乱码且无法还原。
                 val tmp = File(f.absolutePath + ".tmp")
-                FileWriter(tmp).use { writer ->
+                OutputStreamWriter(FileOutputStream(tmp), Charsets.UTF_8).use { writer ->
                     gson.toJson(this, writer)
-                    writer.flush()
                 }
-                tmp.renameTo(f)
+                if (!tmp.renameTo(f)) {
+                    // renameTo 在部分文件系统上会失败（如目标已存在且不支持覆盖）
+                    Log.w(TAG, "Atomic rename failed, falling back to direct write")
+                    tmp.copyTo(f, overwrite = true)
+                    tmp.delete()
+                }
+                true
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save configurations to ${f.absolutePath}", e)
                 false
@@ -148,7 +157,8 @@ class Configurations {
                 return Configurations().apply { this.file = file }
             }
             val config: Configurations? = try {
-                FileReader(file).use { reader ->
+                // 与 save() 保持一致，显式使用 UTF-8
+                InputStreamReader(FileInputStream(file), Charsets.UTF_8).use { reader ->
                     com.google.gson.stream.JsonReader(reader).use { jsonReader ->
                         Gson().fromJson(jsonReader, Configurations::class.java)
                     }

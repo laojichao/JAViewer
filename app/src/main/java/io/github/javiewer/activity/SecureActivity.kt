@@ -4,10 +4,14 @@ import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * 安全 Activity 基类，在暂停时设置 FLAG_SECURE 防止截屏。
+ * 安全 Activity 基类，在进入后台时设置 FLAG_SECURE 以阻止截屏。
  *
- * 所有需要防截屏保护的 Activity 应继承此类。
- * 恢复时自动清除 FLAG_SECURE 以允许正常截屏。
+ * 行为说明：
+ * - [onPause] 设置标志：应用切到后台时，系统抓取的最近任务缩略图会被遮蔽，
+ *   避免敏感内容出现在多任务界面；
+ * - [onResume] 清除标志：应用处于前台时允许用户正常截屏。
+ *
+ * 若需要「前台也禁止截屏」的更强策略，应在 `onCreate` 中设置标志且不再清除。
  */
 open class SecureActivity : AppCompatActivity() {
 

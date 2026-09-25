@@ -1,6 +1,7 @@
 package io.github.javiewer.repository
 
 import io.github.javiewer.Configurations
+import io.github.javiewer.JAViewer
 import io.github.javiewer.adapter.item.Actress
 import io.github.javiewer.adapter.item.DataSource
 import io.github.javiewer.adapter.item.Movie
@@ -54,7 +55,14 @@ class ConfigRepository @Inject constructor(
     /**
      * 同步获取收藏影片列表（阻塞当前线程）。
      * Room 查询失败时回退到旧版 JSON 配置。
+     *
+     * @deprecated 使用 [getStarredMoviesFlow] 并在协程中收集。本方法内部使用
+     * [runBlocking]，在主线程调用会阻塞 UI 造成卡顿甚至 ANR。
      */
+    @Deprecated(
+        message = "使用 getStarredMoviesFlow() 避免阻塞线程",
+        ReplaceWith("getStarredMoviesFlow()")
+    )
     fun getStarredMovies(): ArrayList<Movie> {
         return try {
             ArrayList(runBlocking(Dispatchers.IO) { movieDao.getAllSync().map { it.toMovie() } })
@@ -67,7 +75,14 @@ class ConfigRepository @Inject constructor(
     /**
      * 同步获取收藏女优列表（阻塞当前线程）。
      * Room 查询失败时回退到旧版 JSON 配置。
+     *
+     * @deprecated 使用 [getStarredActressesFlow] 并在协程中收集。
+     * 本方法内部使用 [runBlocking]，主线程调用会阻塞 UI。
      */
+    @Deprecated(
+        message = "使用 getStarredActressesFlow() 避免阻塞线程",
+        ReplaceWith("getStarredActressesFlow()")
+    )
     fun getStarredActresses(): ArrayList<Actress> {
         return try {
             ArrayList(runBlocking(Dispatchers.IO) { actressDao.getAllSync().map { it.toActress() } })
@@ -99,7 +114,12 @@ class ConfigRepository @Inject constructor(
      *
      * @param movie 目标影片
      * @return true 表示已收藏，false 表示已取消收藏
+     * @deprecated 使用挂起版本 [toggleStarMovie]，避免阻塞调用线程。
      */
+    @Deprecated(
+        message = "使用挂起版本 toggleStarMovie()",
+        ReplaceWith("toggleStarMovie(movie)")
+    )
     fun toggleStarMovieSync(movie: Movie): Boolean {
         return runBlocking(Dispatchers.IO) { toggleStarMovie(movie) }
     }
@@ -118,7 +138,12 @@ class ConfigRepository @Inject constructor(
      *
      * @param movie 目标影片
      * @return true 表示已收藏
+     * @deprecated 使用挂起版本 [isMovieStarred]，避免阻塞调用线程。
      */
+    @Deprecated(
+        message = "使用挂起版本 isMovieStarred()",
+        ReplaceWith("isMovieStarred(movie)")
+    )
     fun isMovieStarredSync(movie: Movie): Boolean =
         runBlocking(Dispatchers.IO) { movieDao.isStarred(movie.code) }
 
@@ -136,7 +161,12 @@ class ConfigRepository @Inject constructor(
      *
      * @param actress 目标女优
      * @return true 表示已收藏
+     * @deprecated 使用挂起版本 [isActressStarred]，避免阻塞调用线程。
      */
+    @Deprecated(
+        message = "使用挂起版本 isActressStarred()",
+        ReplaceWith("isActressStarred(actress)")
+    )
     fun isActressStarredSync(actress: Actress): Boolean =
         runBlocking(Dispatchers.IO) { actressDao.isStarred(actress.name) }
 
@@ -168,10 +198,14 @@ class ConfigRepository @Inject constructor(
         return try {
             val prefs = runBlocking(Dispatchers.IO) { configDataStore.configValues.first() }
             if (prefs.dataSourceLink.isNotEmpty()) {
-                // Try to find matching legacies from the global data sources list
-                val legacies = io.github.javiewer.JAViewer.DATA_SOURCES
-                    .firstOrNull { it.link == prefs.dataSourceLink }?.legacies
-                DataSource(prefs.dataSourceName, legacies, prefs.dataSourceLink)
+                // 从全局数据源列表补全 legacies；若列表中不存在（例如远程配置尚未加载），
+                // 回退到旧版 JSON 配置，避免丢失域名重写信息。
+                val matched = JAViewer.DATA_SOURCES.firstOrNull { it.link == prefs.dataSourceLink }
+                DataSource(
+                    name = prefs.dataSourceName,
+                    legacies = matched?.legacies,
+                    link = prefs.dataSourceLink
+                )
             } else {
                 configurations.getDataSource()
             }
@@ -189,8 +223,12 @@ class ConfigRepository @Inject constructor(
     fun setDataSource(source: DataSource) {
         configurations.setDataSource(source)
         configurations.save()
-        runBlocking(Dispatchers.IO) {
-            configDataStore.setDataSource(source.name, source.link ?: "")
+        try {
+            runBlocking(Dispatchers.IO) {
+                configDataStore.setDataSource(source.name, source.link ?: "")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist data source to DataStore", e)
         }
     }
 
@@ -215,7 +253,11 @@ class ConfigRepository @Inject constructor(
     fun setDownloadCounter(counter: Long) {
         configurations.setDownloadCounter(counter)
         configurations.save()
-        runBlocking(Dispatchers.IO) { configDataStore.setDownloadCounter(counter) }
+        try {
+            runBlocking(Dispatchers.IO) { configDataStore.setDownloadCounter(counter) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist download counter to DataStore", e)
+        }
     }
 
     /** 获取旧版配置对象引用 */

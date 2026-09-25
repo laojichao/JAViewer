@@ -1,7 +1,9 @@
 package io.github.javiewer.fragment
 
 import android.os.Bundle
+import android.util.Log
 import android.view.View
+import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -23,6 +25,10 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class ActressesFragment : RecyclerFragment<Actress, LinearLayoutManager>() {
 
+    private companion object {
+        private const val TAG = "ActressesFragment"
+    }
+
     @Inject lateinit var configRepository: ConfigRepository
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -42,21 +48,33 @@ class ActressesFragment : RecyclerFragment<Actress, LinearLayoutManager>() {
 
             override fun onResult(response: ResponseBody) {
                 super.onResult(response)
-                try {
-                    val wrappers = AVMOProvider.parseActresses(response.string())
-                    val pos = getItems().size
-                    getItems().addAll(wrappers)
-                    getAdapter()?.notifyItemRangeInserted(pos, wrappers.size)
+                val wrappers = try {
+                    AVMOProvider.parseActresses(response.string())
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    Log.w(TAG, "Failed to parse actress list", e)
+                    emptyList()
+                }
+                if (wrappers.isEmpty()) return
+                val pos = getItems().size
+                getItems().addAll(wrappers)
+                getAdapter()?.notifyItemRangeInserted(pos, wrappers.size)
+            }
+
+            override fun onExceptionCaught(t: Throwable) {
+                super.onExceptionCaught(t)
+                Log.w(TAG, "Failed to load actress page", t)
+                if (getItems().isEmpty() && isAdded) {
+                    Toast.makeText(context, "加载失败，请检查网络后重试", Toast.LENGTH_SHORT).show()
                 }
             }
         })
 
-        mRefreshLayout.post {
-            mRefreshLayout.isRefreshing = true
-            getOnRefreshListener()?.onRefresh()
+        // 仅在列表为空时自动加载，避免视图重建后清空已恢复的列表
+        if (isItemsEmpty()) {
+            mRefreshLayout.post {
+                mRefreshLayout.isRefreshing = true
+                getOnRefreshListener()?.onRefresh()
+            }
         }
-
     }
 }

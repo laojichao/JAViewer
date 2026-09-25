@@ -40,9 +40,10 @@ class ScreenshotAdapter(
         val pos = holder.bindingAdapterPosition
         if (pos == RecyclerView.NO_POSITION) return
         val screenshot = screenshots[pos]
-        holder.binding.screenshotImageView.setImageDrawable(null)
-        Glide.with(holder.binding.screenshotImageView.context.applicationContext)
+        // 使用 itemView 让 Glide 绑定到宿主生命周期，页面销毁时自动取消请求
+        Glide.with(holder.itemView)
             .load(screenshot.thumbnailUrl)
+            .placeholder(android.R.color.transparent)
             .into(holder.binding.screenshotImageView)
 
         holder.binding.screenshotImageView.setOnClickListener {

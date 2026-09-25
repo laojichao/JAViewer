@@ -1,8 +1,14 @@
 <network-security-config>
+    <!--
+        Release 基线：不信任用户安装的证书。
+        用户证书仅在 MITM（HTTPS 解密）场景下才被使用，普通代理/VPN
+        不需要它；信任它会扩大中间人攻击面。
+        需要抓包调试时，请在 debug 变体的同名配置中开启
+        （见 app/src/debug/res/xml/network_security_config.xml）。
+    -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
-            <certificates src="system" overridePins="true" />
-            <certificates src="user" overridePins="true" />
+            <certificates src="system" />
         </trust-anchors>
     </base-config>
 </network-security-config>

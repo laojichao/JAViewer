@@ -2,12 +2,15 @@ package io.github.javiewer.adapter
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.palette.graphics.Palette
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
+import com.google.android.material.color.MaterialColors
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
@@ -47,13 +50,33 @@ class ActressPaletteAdapter(
         val pos = holder.bindingAdapterPosition
         if (pos == RecyclerView.NO_POSITION) return
         val actress = actresses[pos]
-        holder.binding.cardActressPalette.setOnClickListener(ActressClickListener(actress, activity))
-        holder.binding.cardActressPalette.setOnLongClickListener(ActressLongClickListener(actress, activity, configRepository))
-        holder.binding.actressPaletteName.text = actress.name
-        holder.binding.cardActressPalette.setCardBackgroundColor(0)
-        if (pos == 0) ViewUtil.alignIconToView(icon, holder.binding.actressPaletteImg)
-        holder.binding.actressPaletteImg.setImageResource(R.drawable.ic_movie_actresses)
-        if (actress.imageUrl.trim().isEmpty()) return
+        val binding = holder.binding
+        binding.cardActressPalette.setOnClickListener(ActressClickListener(actress, activity))
+        binding.cardActressPalette.setOnLongClickListener(
+            ActressLongClickListener(actress, activity, configRepository)
+        )
+        binding.actressPaletteName.text = actress.name
+
+        // 复位为默认配色。之前使用 setCardBackgroundColor(0) 会设置全透明色，
+        // 导致卡片背景消失；文字颜色同样需要复位，否则会残留上一项的颜色。
+        binding.cardActressPalette.setCardBackgroundColor(
+            MaterialColors.getColor(
+                binding.cardActressPalette,
+                com.google.android.material.R.attr.colorSurface,
+                Color.TRANSPARENT
+            )
+        )
+        binding.actressPaletteName.setTextColor(
+            MaterialColors.getColor(
+                binding.actressPaletteName,
+                com.google.android.material.R.attr.colorOnSurface,
+                Color.BLACK
+            )
+        )
+
+        if (pos == 0) ViewUtil.alignIconToView(icon, binding.actressPaletteImg)
+        binding.actressPaletteImg.setImageResource(R.drawable.ic_movie_actresses)
+        if (actress.imageUrl.isBlank()) return
 
         Glide.with(holder.itemView)
             .asBitmap()
@@ -64,22 +87,29 @@ class ActressPaletteAdapter(
             .transform(SquareTopCrop())
             .into(object : CustomTarget<Bitmap>() {
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                    // 图片加载完成时 ViewHolder 可能已被复用，需校验位置
                     if (holder.bindingAdapterPosition != pos) return
-                    holder.binding.actressPaletteImg.setImageBitmap(resource)
+                    binding.actressPaletteImg.setImageBitmap(resource)
                     try {
                         Palette.from(resource).generate { palette ->
                             if (holder.bindingAdapterPosition != pos) return@generate
                             val swatch = palette?.lightVibrantSwatch ?: return@generate
-                            holder.binding.cardActressPalette.setCardBackgroundColor(swatch.rgb)
-                            holder.binding.actressPaletteName.setTextColor(swatch.bodyTextColor)
+                            binding.cardActressPalette.setCardBackgroundColor(swatch.rgb)
+                            binding.actressPaletteName.setTextColor(swatch.bodyTextColor)
                         }
                     } catch (e: Exception) {
-                        android.util.Log.e("ActressPaletteAdapter", "Palette generation failed", e)
+                        Log.w(TAG, "Palette generation failed", e)
                     }
                 }
 
-                override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) {}
+                override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) {
+                    binding.actressPaletteImg.setImageDrawable(placeholder)
+                }
             })
+    }
+
+    private companion object {
+        private const val TAG = "ActressPaletteAdapter"
     }
 
     override fun getItemCount(): Int = actresses.size

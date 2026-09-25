@@ -4,12 +4,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.javiewer.Configurations
 import io.github.javiewer.JAViewer
 import io.github.javiewer.R
+import io.github.javiewer.adapter.item.DataSource
 import io.github.javiewer.data.migration.JsonToRoomMigrator
 import io.github.javiewer.repository.DataSourceRepository
 import io.github.javiewer.repository.PropertiesRepository
@@ -34,9 +37,21 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class StartActivity : AppCompatActivity() {
 
+    private companion object {
+        private const val TAG = "StartActivity"
+    }
+
     @Inject lateinit var propertiesRepository: PropertiesRepository
     @Inject lateinit var dataSourceRepository: DataSourceRepository
     @Inject lateinit var migrator: JsonToRoomMigrator
+
+    /**
+     * 由 Hilt 提供的 [Configurations] 单例。
+     *
+     * 必须复用该实例而非重新 [Configurations.load]，否则会产生两个独立对象，
+     * 导致数据源切换只写入其中一个，网络层读取到过期 URL。
+     */
+    @Inject lateinit var configurations: Configurations
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,20 +61,29 @@ class StartActivity : AppCompatActivity() {
 
     /** 初始化应用：加载配置、触发迁移、获取远程属性 */
     private fun init() {
-        val config = File(JAViewer.getStorageDir(this), "configurations.json")
-
         val noMedia = File(JAViewer.getStorageDir(this), ".nomedia")
         try {
             noMedia.createNewFile()
         } catch (_: IOException) {
         }
 
-        JAViewer.CONFIGURATIONS = io.github.javiewer.Configurations.load(config)
+        // 复用 Hilt 单例（AppModule 已同步到 JAViewer.CONFIGURATIONS），
+        // 避免创建第二个 Configurations 对象导致配置写入丢失。
+        JAViewer.CONFIGURATIONS = configurations
+
         lifecycleScope.launch {
-            migrator.migrateIfNeeded()
+            try {
+                migrator.migrateIfNeeded()
+            } catch (e: Exception) {
+                Log.e(TAG, "Migration failed", e)
+            }
             val properties = propertiesRepository.fetchProperties()
-            if (properties != null && !isFinishing) {
+            if (properties != null && !isFinishing && !isDestroyed) {
                 handleProperties(properties)
+            } else if (!isFinishing && !isDestroyed) {
+                // 远程与本地配置均不可用时仍需进入主界面，否则应用卡在闪屏
+                Log.w(TAG, "No properties available, starting with current data source")
+                start()
             }
         }
     }
@@ -69,12 +93,9 @@ class StartActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
 
         val sources = properties.getDataSources()
+        // setDataSources 内部会同步 JAViewer.DATA_SOURCES 与 JAViewer.hostReplacements，
+        // 此处无需重复搬运。
         dataSourceRepository.setDataSources(sources)
-        JAViewer.DATA_SOURCES.clear()
-        JAViewer.DATA_SOURCES.addAll(sources)
-
-        JAViewer.hostReplacements.clear()
-        JAViewer.hostReplacements.putAll(dataSourceRepository.getHostReplacements())
 
         val currentVersion = try {
             val info = packageManager.getPackageInfo(packageName, 0)
