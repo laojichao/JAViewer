@@ -190,16 +190,23 @@ class ConfigRepository @Inject constructor(
     // --- Config (DataStore + fallback) ---
 
     /**
+     * 缓存的数据源，避免每次 [getDataSource] 都 runBlocking 读 DataStore。
+     * 首次访问时初始化；[setDataSource] 与外部数据源同步时更新。
+     */
+    private var cachedDataSource: DataSource? = null
+
+    /**
      * 获取当前数据源。
-     * 优先从 DataStore 读取，为空时回退到旧版 JSON 配置。
+     * 优先从 DataStore 读取（结果缓存），为空时回退到旧版 JSON 配置。
      * 从 DataStore 恢复时会尝试从全局数据源列表中匹配 legacies 字段。
      */
     fun getDataSource(): DataSource {
+        cachedDataSource?.let { return it }
         return try {
             val prefs = runBlocking(Dispatchers.IO) { configDataStore.configValues.first() }
-            if (prefs.dataSourceLink.isNotEmpty()) {
+            val resolved = if (prefs.dataSourceLink.isNotEmpty()) {
                 // 从全局数据源列表补全 legacies；若列表中不存在（例如远程配置尚未加载），
-                // 回退到旧版 JSON 配置，避免丢失域名重写信息。
+                // 仍使用已存链接，legacies 留空由域名重写映射兜底。
                 val matched = JAViewer.DATA_SOURCES.firstOrNull { it.link == prefs.dataSourceLink }
                 DataSource(
                     name = prefs.dataSourceName,
@@ -209,6 +216,9 @@ class ConfigRepository @Inject constructor(
             } else {
                 configurations.getDataSource()
             }
+            cachedDataSource = resolved
+            JAViewer.currentDataSource = resolved
+            resolved
         } catch (e: Exception) {
             Log.w(TAG, "DataStore read failed, falling back to JSON", e)
             configurations.getDataSource()
@@ -216,13 +226,16 @@ class ConfigRepository @Inject constructor(
     }
 
     /**
-     * 设置当前数据源，同时更新 JSON 配置文件和 DataStore。
+     * 设置当前数据源，同时更新 JSON 配置文件和 DataStore，
+     * 并同步全局快照 [JAViewer.currentDataSource] 供静态网络路径读取。
      *
      * @param source 新的数据源
      */
     fun setDataSource(source: DataSource) {
         configurations.setDataSource(source)
         configurations.save()
+        cachedDataSource = source
+        JAViewer.currentDataSource = source
         try {
             runBlocking(Dispatchers.IO) {
                 configDataStore.setDataSource(source.name, source.link ?: "")

@@ -1,25 +1,22 @@
 {
-  "latest_version": "2.0.0-fuck-0812",
-  "latest_version_code": "22",
-  "changelog": "**修改版更新**\n2.0.0-fuck-0812 \n修复BTSO",
+  "latest_version": "3.1.0-kotlin",
+  "latest_version_code": 28,
+  "changelog": "**3.1.0-kotlin**\nKotlin + Hilt + Room 迁移版",
   "data_sources": [
     {
       "name": "AVMOO 日本",
       "link": "https://avmoo.casa",
-      "legacies":[
-      ]
+      "legacies": []
     },
     {
       "name": "AVMOO 日本无码",
       "link": "https://avsox.website",
-      "legacies":[
-      ]
+      "legacies": []
     },
-	{
+    {
       "name": "AVMOO 欧美",
       "link": "https://avmemo.asia",
-      "legacies":[
-	  ]
-	}
+      "legacies": []
+    }
   ]
 }

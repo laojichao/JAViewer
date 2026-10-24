@@ -129,12 +129,25 @@ class JAViewer : Application() {
             .build()
 
         /**
-         * 获取当前数据源，未设置时默认为 [DataSource.AVMO]。
+         * 全局数据源快照，由 [io.github.javiewer.repository.ConfigRepository] 在
+         * 写入 DataStore 的同时同步到此处。
+         *
+         * 迁移后 DataStore 是数据源的唯一持久化真相，但静态路径
+         * （[recreateService]、[io.github.javiewer.di.NetworkModule]）运行在
+         * 无协程上下文的场景，无法阻塞读取 DataStore。若不同步，
+         * JSON 中的旧值会让这些路径指向已废弃的域名。
+         */
+        @JvmField
+        @Volatile
+        var currentDataSource: DataSource? = null
+
+        /**
+         * 获取当前数据源快照，未同步时回退到旧版 JSON 配置，默认 [DataSource.AVMO]。
          *
          * @return 当前数据源
          */
         @JvmStatic
-        fun getDataSource(): DataSource = CONFIGURATIONS?.getDataSource() ?: DataSource.AVMO
+        fun getDataSource(): DataSource = currentDataSource ?: CONFIGURATIONS?.getDataSource() ?: DataSource.AVMO
 
         /**
          * 重建 [BasicService] 实例，基于当前数据源的 URL。

@@ -122,10 +122,9 @@ dependencies {
     implementation(libs.media3Ui)
     implementation(libs.media3Hls)
 
-    // Crash reporting (exclude old Support Library, uses AndroidX via Jetifier-free path)
-    implementation(libs.customactivityoncrash) {
-        exclude(group = "com.android.support")
-    }
+    // Crash reporting (2.3.0+ is the AndroidX build; 2.2.0 referenced the removed
+    // Support library and its DefaultErrorActivity crashed with NoClassDefFoundError)
+    implementation(libs.customactivityoncrash)
 
     // Test
     testImplementation(libs.junit)

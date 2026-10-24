@@ -11,7 +11,6 @@ import androidx.fragment.app.FragmentPagerAdapter
  *
  * 使用已弃用的 [FragmentPagerAdapter]，用于旧版 ViewPager（非 ViewPager2）。
  * 适用于 [io.github.javiewer.activity.DownloadActivity]、
- * [io.github.javiewer.fragment.favourite.FavouriteTabsFragment]、
  * [io.github.javiewer.fragment.genre.GenreTabsFragment]。
  *
  * @param manager FragmentManager

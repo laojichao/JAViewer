@@ -28,7 +28,7 @@ jsoup = "1.17.2"
 gson = "2.11.0"
 glide = "4.16.0"
 materialdrawer = "9.0.2"
-customactivityoncrash = "2.2.0"
+customactivityoncrash = "2.3.0"
 junit = "4.13.2"
 hiltNavigationCompose = "1.2.0"
 

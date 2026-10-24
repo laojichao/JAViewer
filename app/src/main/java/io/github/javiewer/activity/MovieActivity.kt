@@ -316,7 +316,7 @@ class MovieActivity : SecureActivity() {
                 startActivity(Intent.createChooser(intent, "分享此影片"))
                 true
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w(TAG, "Failed to share screenshot", e)
                 Toast.makeText(this, "无法分享：${e.message}", Toast.LENGTH_SHORT).show()
                 false
             }

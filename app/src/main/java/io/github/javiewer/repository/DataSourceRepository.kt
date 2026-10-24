@@ -43,7 +43,12 @@ class DataSourceRepository @Inject constructor() {
         val replacements = mutableMapOf<String, String>()
         for (source in accepted) {
             val link = source.link ?: continue
-            val host = URI(link).host ?: continue
+            // isValidLink 已校验过格式，此处的解析异常只来自竞态输入，忽略该条即可
+            val host = try {
+                URI(link).host ?: continue
+            } catch (_: URISyntaxException) {
+                continue
+            }
             source.legacies?.forEach { legacy ->
                 // legacies 中可能带有协议前缀或路径，统一归一化为纯 host，
                 // 否则映射表 key 与实际请求的 url.host 永远不匹配。
@@ -66,7 +71,7 @@ class DataSourceRepository @Inject constructor() {
         JAViewer.hostReplacements.putAll(replacements)
 
         JAViewer.DATA_SOURCES.clear()
-        JAViewer.DATA_SOURCES.addAll(sources)
+        JAViewer.DATA_SOURCES.addAll(accepted)
     }
 
     /** 获取当前数据源列表 */
