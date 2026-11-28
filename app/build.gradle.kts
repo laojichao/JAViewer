@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -24,8 +26,33 @@ android {
         versionName = "3.1.0-kotlin"
     }
 
+    signingConfigs {
+        // 正式签名优先从 local.properties 读取（不进仓库）：
+        //   signing.storeFile / signing.storePassword / signing.keyAlias / signing.keyPassword
+        // 未配置时回退到本机调试签名，产物可直接覆盖安装现有 debug 包。
+        create("release") {
+            val localProps = Properties().apply {
+                val file = rootProject.file("local.properties")
+                if (file.exists()) file.inputStream().use { load(it) }
+            }
+            val storePath = localProps.getProperty("signing.storeFile")
+            if (!storePath.isNullOrEmpty()) {
+                storeFile = rootProject.file(storePath)
+                storePassword = localProps.getProperty("signing.storePassword")
+                keyAlias = localProps.getProperty("signing.keyAlias")
+                keyPassword = localProps.getProperty("signing.keyPassword")
+            } else {
+                storeFile = rootProject.file(System.getProperty("user.home") + "/.android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
