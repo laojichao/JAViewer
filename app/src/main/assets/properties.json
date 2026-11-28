@@ -26,7 +26,8 @@
         "avmo.club",
         "avio.pw",
         "javdog.com"
-      ]
+      ],
+      "project": "jav"
     },
     {
       "name": "AVMOO 日本无码",
@@ -44,12 +45,8 @@
         "javkey.com",
         "javfee.com",
         "javpee.com"
-      ]
-    },
-    {
-      "name": "AVMOO 欧美",
-      "link": "https://avmemo.asia",
-      "legacies": []
+      ],
+      "project": "javu"
     }
   ]
 }

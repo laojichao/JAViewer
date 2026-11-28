@@ -25,6 +25,23 @@ object AvmooUrl {
     /** 拼接站内绝对地址 */
     fun absolute(path: String): String = base() + path
 
+    /**
+     * 接口项目代号。
+     *
+     * 同一后端同时提供有码（`jav`）与无码（`javu`）两套数据，
+     * 用不同的路径前缀区分；旧配置缺少该字段时按域名推断。
+     */
+    fun project(): String {
+        val declared = JAViewer.getDataSource().project
+        if (!declared.isNullOrEmpty()) return declared
+        return if (base().contains("avsox")) "javu" else "jav"
+    }
+
+    /**
+     * 接口基础地址（以斜杠结尾，供 Retrofit 拼接相对路径）。
+     */
+    fun apiBaseUrl(): String = base() + "/" + project() + "/"
+
     /** 影片详情地址 */
     fun movie(movieId: String): String = absolute("/cn/movies/$movieId")
 

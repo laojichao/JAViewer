@@ -24,7 +24,7 @@ interface AvmooApi {
      * 参数：`[{"lang":语言}, 每页条数, 页码]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/getMovies")
+    @POST("data/api/getMovies")
     suspend fun getMovies(@Body args: Any): AvmooResponse<List<MovieDto>>
 
     /**
@@ -33,7 +33,7 @@ interface AvmooApi {
      * 参数：`[筛选类型, 筛选 ID 或 null, 语言, 每页条数, 页码]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/getFilterMovies")
+    @POST("data/api/getFilterMovies")
     suspend fun getFilterMovies(@Body args: Any): AvmooResponse<List<MovieDto>>
 
     /**
@@ -42,7 +42,7 @@ interface AvmooApi {
      * 参数：`[{"search":关键词,"lang":语言}, 每页条数, 页码]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/search")
+    @POST("data/api/search")
     suspend fun search(@Body args: Any): AvmooResponse<List<MovieDto>>
 
     /**
@@ -51,7 +51,7 @@ interface AvmooApi {
      * 参数：`[影片 ID, 语言]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/getMovie")
+    @POST("data/api/getMovie")
     suspend fun getMovie(@Body args: Any): AvmooResponse<MovieDto>
 
     /**
@@ -60,7 +60,7 @@ interface AvmooApi {
      * 参数：`[{"lang":语言,"actresses":true}, 每页条数, 页码]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/getStars")
+    @POST("data/api/getStars")
     suspend fun getStars(@Body args: Any): AvmooResponse<List<StarDto>>
 
     /**
@@ -69,7 +69,7 @@ interface AvmooApi {
      * 参数：`[语言]`
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
-    @POST("jav/data/api/getGenres")
+    @POST("data/api/getGenres")
     suspend fun getGenres(@Body args: Any): AvmooResponse<Map<String, List<GenreDto>>>
 
 }

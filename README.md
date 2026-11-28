@@ -20,7 +20,6 @@
 | --- | --- |
 | AVMOO 日本 | <https://avmoo.shop> |
 | AVSOX 日本无码 | <https://avsox.click> |
-| AVMOO 欧美 | <https://avmemo.asia> |
 
 ## 已知问题
 

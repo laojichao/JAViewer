@@ -46,7 +46,7 @@ object NetworkModule {
     @Provides
     fun provideAvmooApi(okHttpClient: OkHttpClient): AvmooApi {
         return Retrofit.Builder()
-            .baseUrl(AvmooUrl.base() + "/")
+            .baseUrl(AvmooUrl.apiBaseUrl())
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()

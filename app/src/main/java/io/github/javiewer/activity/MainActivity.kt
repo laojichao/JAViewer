@@ -366,7 +366,7 @@ class MainActivity : SecureActivity() {
         // 远程配置加载失败时 DATA_SOURCES 可能为空，回退到内置数据源，
         // 否则会弹出一个没有任何选项的空对话框。
         val sources = dataSourceRepository.getDataSources()
-            .ifEmpty { listOf(DataSource.AVMO, DataSource.AVSO, DataSource.AVXO) }
+            .ifEmpty { listOf(DataSource.AVMO, DataSource.AVSO) }
         val current = configRepository.getDataSource()
         val items = sources.map { source ->
             if (source.link == current.link) "${source} ✓" else source.toString()

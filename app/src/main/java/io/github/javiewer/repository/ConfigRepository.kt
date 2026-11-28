@@ -205,14 +205,7 @@ class ConfigRepository @Inject constructor(
         return try {
             val prefs = runBlocking(Dispatchers.IO) { configDataStore.configValues.first() }
             val resolved = if (prefs.dataSourceLink.isNotEmpty()) {
-                // 从全局数据源列表补全 legacies；若列表中不存在（例如远程配置尚未加载），
-                // 仍使用已存链接，legacies 留空由域名重写映射兜底。
-                val matched = JAViewer.DATA_SOURCES.firstOrNull { it.link == prefs.dataSourceLink }
-                DataSource(
-                    name = prefs.dataSourceName,
-                    legacies = matched?.legacies,
-                    link = prefs.dataSourceLink
-                )
+                resolveStoredSource(prefs.dataSourceLink, prefs.dataSourceName)
             } else {
                 configurations.getDataSource()
             }
@@ -223,6 +216,36 @@ class ConfigRepository @Inject constructor(
             Log.w(TAG, "DataStore read failed, falling back to JSON", e)
             configurations.getDataSource()
         }
+    }
+
+    /**
+     * 把已保存的数据源解析为当前可用的数据源。
+     *
+     * 处理三种情况：
+     * 1. 链接与某个数据源完全一致 —— 直接使用该数据源（补全 legacies/project）；
+     * 2. 链接是某个数据源的历史域名 —— 迁移到该数据源的当前地址，旧收藏仍可用；
+     * 3. 链接已不在数据源列表中（站点下线或被移除）—— 回退到列表首项，
+     *    避免应用卡在一个永远连不上的地址上。
+     *
+     * 数据源列表为空（远程配置尚未加载）时不做判断，沿用已存链接。
+     *
+     * @param link 已保存的数据源地址
+     * @param name 已保存的数据源名称
+     * @return 解析后的数据源
+     */
+    private fun resolveStoredSource(link: String, name: String): DataSource {
+        val sources = JAViewer.DATA_SOURCES
+        if (sources.isEmpty()) return DataSource(name = name, link = link)
+        val host = try {
+            java.net.URI(link).host
+        } catch (_: Exception) {
+            null
+        }
+        val matched = sources.firstOrNull { it.link == link }
+            ?: sources.firstOrNull { source ->
+                source.legacies.orEmpty().any { legacy -> legacy == link || legacy == host }
+            }
+        return matched ?: sources.first()
     }
 
     /**
