@@ -14,13 +14,15 @@ import kotlinx.parcelize.Parcelize
  * @property link 数据源的当前基础 URL
  * @property project 站点的接口项目代号（有码 `jav`、无码 `javu`），
  *   决定 JSON 接口的路径前缀；为空时由 [io.github.javiewer.network.avmoo.AvmooUrl] 推断
+ * @property mirrors 备用域名列表（同一后端的其他入口），主域名连接失败时按序重试
  */
 @Parcelize
 data class DataSource(
     var name: String = "",
     var legacies: List<String>? = null,
     var link: String? = null,
-    var project: String? = null
+    var project: String? = null,
+    var mirrors: List<String>? = null
 ) : Parcelable {
 
     override fun toString(): String = name
@@ -32,6 +34,11 @@ data class DataSource(
 
         /** 日本无码数据源 */
         @JvmField
-        val AVSO = DataSource("AVSOX 日本无码", link = "https://avsox.click", project = "javu")
+        val AVSO = DataSource(
+            name = "AVSOX 日本无码",
+            link = "https://avsox.click",
+            project = "javu",
+            mirrors = listOf("https://avmoo.shop")
+        )
     }
 }

@@ -60,6 +60,15 @@ class JAViewer : Application() {
         val hostReplacements: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
         /**
+         * 镜像映射表（主域名 -> 备用域名），由 [io.github.javiewer.repository.DataSourceRepository] 管理。
+         *
+         * 主域名在部分网络下会被阻断（SNI 过滤导致 TLS 握手被重置），
+         * 此时用同一后端的另一个入口域名重试一次。
+         */
+        @JvmField
+        val hostFallbacks: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+
+        /**
          * 按 host 存储的内存 Cookie 管理器。
          *
          * 按 host（而非完整 URL）存储，否则同域不同路径/查询串的请求读不到 Cookie，
@@ -93,11 +102,12 @@ class JAViewer : Application() {
         /**
          * 全局共享的 OkHttpClient，配置了超时、User-Agent、域名重写与 Cookie 管理。
          *
-         * 这是应用内**唯一**的客户端实例：旧版路径（[SERVICE] 与各站点 Retrofit 单例）
-         * 与 Hilt 路径（[io.github.javiewer.di.NetworkModule]）共用它，
+         * 这是应用内**唯一**的客户端实例：各站点 Retrofit 单例与 Hilt 路径
+         * （[io.github.javiewer.di.NetworkModule]）共用它，
          * 确保连接池与 Cookie 全局一致，避免同一站点在两套 API 间丢失会话。
          *
-         * 域名重写读取 [hostReplacements]，将旧域名请求转发到当前域名。
+         * 域名重写读取 [hostReplacements]，将旧域名请求转发到当前域名；
+         * 连接失败时按 [hostFallbacks] 换用镜像域名重试一次。
          */
         @JvmField
         val httpClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
@@ -117,7 +127,15 @@ class JAViewer : Application() {
                     .url(url)
                     .header("User-Agent", USER_AGENT)
                     .build()
-                chain.proceed(request)
+                try {
+                    chain.proceed(request)
+                } catch (e: java.io.IOException) {
+                    // 主域名可能被中间设备阻断（TLS 握手即被重置），
+                    // 换用同一后端的镜像域名重试一次；无镜像时原样抛出
+                    val fallback = hostFallbacks[url.host] ?: throw e
+                    val mirrorUrl = url.newBuilder().host(fallback).build()
+                    chain.proceed(request.newBuilder().url(mirrorUrl).build())
+                }
             })
             .cookieJar(sharedCookieJar)
             .build()

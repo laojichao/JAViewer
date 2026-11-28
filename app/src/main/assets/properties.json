@@ -46,7 +46,10 @@
         "javfee.com",
         "javpee.com"
       ],
-      "project": "javu"
+      "project": "javu",
+      "mirrors": [
+        "https://avmoo.shop"
+      ]
     }
   ]
 }

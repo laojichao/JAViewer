@@ -41,6 +41,7 @@ class DataSourceRepository @Inject constructor() {
         val accepted = sources.filter { source -> isValidLink(source.link) }
         _dataSources.value = accepted
         val replacements = mutableMapOf<String, String>()
+        val fallbacks = mutableMapOf<String, String>()
         for (source in accepted) {
             val link = source.link ?: continue
             // isValidLink 已校验过格式，此处的解析异常只来自竞态输入，忽略该条即可
@@ -61,6 +62,17 @@ class DataSourceRepository @Inject constructor() {
                     replacements[legacyHost] = host
                 }
             }
+            // 主域名被阻断时改用镜像域名重试
+            source.mirrors?.forEach { mirror ->
+                val mirrorHost = try {
+                    URI(mirror).host ?: mirror
+                } catch (_: URISyntaxException) {
+                    mirror
+                }
+                if (mirrorHost.isNotEmpty() && mirrorHost != host) {
+                    fallbacks[host] = mirrorHost
+                }
+            }
         }
 
         // 同步到全局静态字段：
@@ -69,6 +81,9 @@ class DataSourceRepository @Inject constructor() {
         // 在此处统一同步，确保「设置数据源」与「域名重写生效」原子发生。
         JAViewer.hostReplacements.clear()
         JAViewer.hostReplacements.putAll(replacements)
+
+        JAViewer.hostFallbacks.clear()
+        JAViewer.hostFallbacks.putAll(fallbacks)
 
         JAViewer.DATA_SOURCES.clear()
         JAViewer.DATA_SOURCES.addAll(accepted)
