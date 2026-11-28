@@ -5,13 +5,46 @@
   "data_sources": [
     {
       "name": "AVMOO 日本",
-      "link": "https://avmoo.casa",
-      "legacies": []
+      "link": "https://avmoo.shop",
+      "legacies": [
+        "avmoo.casa",
+        "avmoo.cyou",
+        "avmoo.host",
+        "avmoo.site",
+        "avmoo.asia",
+        "avmask.com",
+        "avmoo.pw",
+        "avmoo.xyz",
+        "avmoo.net",
+        "javmoo.com",
+        "javmoo.net",
+        "javlog.com",
+        "javtag.com",
+        "javhip.com",
+        "avos.pw",
+        "avmo.pw",
+        "avmo.club",
+        "avio.pw",
+        "javdog.com"
+      ]
     },
     {
       "name": "AVMOO 日本无码",
-      "link": "https://avsox.website",
-      "legacies": []
+      "link": "https://avsox.click",
+      "legacies": [
+        "avsox.website",
+        "avsox.cyou",
+        "avsox.icu",
+        "avsox.host",
+        "avsox.asia",
+        "avsox.net",
+        "avme.pw",
+        "avso.pw",
+        "avso.club",
+        "javkey.com",
+        "javfee.com",
+        "javpee.com"
+      ]
     },
     {
       "name": "AVMOO 欧美",
