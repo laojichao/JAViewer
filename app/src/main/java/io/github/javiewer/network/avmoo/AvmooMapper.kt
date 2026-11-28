@@ -1,5 +1,6 @@
 package io.github.javiewer.network.avmoo
 
+import com.google.gson.JsonElement
 import io.github.javiewer.adapter.item.Actress
 import io.github.javiewer.adapter.item.Genre
 import io.github.javiewer.adapter.item.Movie
@@ -13,24 +14,6 @@ import io.github.javiewer.adapter.item.Screenshot
  * 这样收藏夹、Intent 参数无需了解接口细节。
  */
 object AvmooMapper {
-
-    /**
-     * 类别分组键到中文分组名的映射。
-     *
-     * 键为站点内部的 type 编号，顺序与类别页的标签顺序一致；
-     * 站点新增分组时回退为「类别 + 编号」，不会丢失数据。
-     */
-    private val GENRE_GROUP_NAMES = mapOf(
-        "-1" to "主题",
-        "0" to "角色",
-        "1" to "服装",
-        "2" to "身体",
-        "3" to "性行为",
-        "4" to "玩法",
-        "5" to "类别",
-        "6" to "其他",
-        "7" to "其他"
-    )
 
     /**
      * 列表项转换。
@@ -71,23 +54,88 @@ object AvmooMapper {
     fun toGenre(dto: GenreDto): Genre = Genre.create(dto.genreName, AvmooUrl.genre(dto.genreId))
 
     /**
+     * 有码站（jav）的分组编号到中文分组名。
+     *
+     * 编号与站点类别页的标签顺序一致，站点新增分组时回退为「类别 + 编号」。
+     */
+    private val JAV_GROUP_NAMES = mapOf(
+        -1 to "主题",
+        0 to "角色",
+        1 to "服装",
+        2 to "身体",
+        3 to "性行为",
+        4 to "玩法",
+        5 to "类别",
+        6 to "其他",
+        7 to "其他"
+    )
+
+    /** 无码站（javu）的分组编号到中文分组名，与有码站是两套独立的分类体系 */
+    private val JAVU_GROUP_NAMES = mapOf(
+        0 to "情节主题",
+        1 to "身份关系",
+        2 to "服装造型",
+        3 to "体型外貌",
+        4 to "性行为",
+        5 to "特殊玩法",
+        6 to "作品属性",
+        7 to "场景地点"
+    )
+
+    /**
      * 类别分组转换。
      *
-     * 分组名重复时（站点有两个「其他」分组）追加序号，
+     * 两个项目的返回结构不同，必须分别解析：
+     * - 有码站返回对象 `{"-1":[...],"0":[...]}`，键是分组编号；
+     * - 无码站返回数组 `[[...],[...]]`，按顺序分组，分组编号在条目内。
+     *
+     * 分组名重复时（有码站有两个「其他」分组）追加序号，
      * 避免 Map 键冲突导致整组类别丢失。
      *
-     * @param map 接口返回的「type 编号 -> 类别列表」
+     * @param payload 接口返回的原始 JSON
+     * @param project 项目代号，决定分组名对照表
      * @return 以中文分组名为键的有序 Map
      */
-    fun toGenreGroups(map: Map<String, List<GenreDto>>?): LinkedHashMap<String, List<Genre>> {
+    fun toGenreGroups(payload: JsonElement?, project: String): LinkedHashMap<String, List<Genre>> {
+        val names = if (project == "javu") JAVU_GROUP_NAMES else JAV_GROUP_NAMES
+        val groups = mutableListOf<Pair<Int, List<GenreDto>>>()
+        when {
+            payload == null || payload.isJsonNull -> Unit
+            payload.isJsonObject -> {
+                for ((key, value) in payload.asJsonObject.entrySet()) {
+                    groups.add((key.toIntOrNull() ?: -100) to parseGenres(value))
+                }
+            }
+            payload.isJsonArray -> {
+                for (element in payload.asJsonArray) {
+                    val list = parseGenres(element)
+                    if (list.isNotEmpty()) groups.add(list.first().type to list)
+                }
+            }
+        }
+
         val result = linkedMapOf<String, List<Genre>>()
-        map.orEmpty().forEach { (type, list) ->
-            if (list.isEmpty()) return@forEach
-            val title = GENRE_GROUP_NAMES[type] ?: "类别$type"
+        for ((type, list) in groups) {
+            if (list.isEmpty()) continue
+            val title = names[type] ?: "类别$type"
             val key = if (result.containsKey(title)) "$title(2)" else title
             result[key] = list.filter { it.genreId.isNotEmpty() }.map(::toGenre)
         }
         return result
+    }
+
+    /** 解析一个分组内的类别数组 */
+    private fun parseGenres(element: JsonElement?): List<GenreDto> {
+        if (element == null || !element.isJsonArray) return emptyList()
+        return element.asJsonArray.mapNotNull { item ->
+            if (!item.isJsonObject) return@mapNotNull null
+            val obj = item.asJsonObject
+            val id = obj.get("genreId")?.takeUnless { it.isJsonNull }?.asString
+            if (id.isNullOrEmpty()) return@mapNotNull null
+            val name = obj.get("genreName")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+            val type = obj.get("type")?.takeUnless { it.isJsonNull }?.asInt ?: -1
+            GenreDto(genreId = id, genreName = name, type = type)
+        }
     }
 
     /**

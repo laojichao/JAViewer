@@ -66,7 +66,9 @@ data class StarDto(
 /** 类别数据。 */
 data class GenreDto(
     @SerializedName("genreId") val genreId: String = "",
-    @SerializedName("genreName") val genreName: String = ""
+    @SerializedName("genreName") val genreName: String = "",
+    /** 所属分组编号，接口按项目使用不同编号体系 */
+    @SerializedName("type") val type: Int = -1
 )
 
 /** 片商数据。 */

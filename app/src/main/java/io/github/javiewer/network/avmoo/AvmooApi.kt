@@ -64,12 +64,16 @@ interface AvmooApi {
     suspend fun getStars(@Body args: Any): AvmooResponse<List<StarDto>>
 
     /**
-     * 全部类别，按分组返回（分组键为站点内部的 type 编号）。
+     * 全部类别，按分组返回。
      *
      * 参数：`[语言]`
+     *
+     * **返回结构随项目而异**：有码站返回 `{"-1":[...],"0":[...]}`（键为分组编号），
+     * 无码站返回 `[[...],[...]]`（按顺序分组，分组编号在条目内）。
+     * 因此这里保留原始 JSON，由 [AvmooMapper.toGenreGroups] 按项目解析。
      */
     @Headers("Content-Type: application/json", "Accept: application/json", "X-Requested-With: XMLHttpRequest")
     @POST("data/api/getGenres")
-    suspend fun getGenres(@Body args: Any): AvmooResponse<Map<String, List<GenreDto>>>
+    suspend fun getGenres(@Body args: Any): AvmooResponse<com.google.gson.JsonElement>
 
 }

@@ -108,8 +108,10 @@ class MovieRepository @Inject constructor(
      *
      * @return 以分组标题为键、类别列表为值的有序 Map
      */
-    suspend fun getGenres(): LinkedHashMap<String, List<Genre>> =
-        AvmooMapper.toGenreGroups(callAvmoo { api.getGenres(listOf(AvmooUrl.LANG)) })
+    suspend fun getGenres(): LinkedHashMap<String, List<Genre>> {
+        val payload = callAvmoo { api.getGenres(listOf(AvmooUrl.LANG)) }
+        return AvmooMapper.toGenreGroups(payload, AvmooUrl.project())
+    }
 
     /** 按筛选类型加载影片 */
     private suspend fun filter(page: Int, type: String, id: String): List<Movie> =
