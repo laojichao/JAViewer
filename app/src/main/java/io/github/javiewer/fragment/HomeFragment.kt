@@ -1,11 +1,15 @@
 package io.github.javiewer.fragment
 
-import io.github.javiewer.JAViewer
-import okhttp3.ResponseBody
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.javiewer.adapter.item.Movie
+import io.github.javiewer.repository.MovieRepository
+import javax.inject.Inject
 
-/**
- * 首页影片列表 Fragment，加载主页分页数据。
- */
+/** 首页影片列表 Fragment，加载站点首页的影片。 */
+@AndroidEntryPoint
 class HomeFragment : MovieFragment() {
-    override suspend fun loadData(page: Int): ResponseBody? = JAViewer.SERVICE?.getHomePage(page)
+
+    @Inject lateinit var movieRepository: MovieRepository
+
+    override suspend fun loadData(page: Int): List<Movie> = movieRepository.getMovies(page)
 }

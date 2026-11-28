@@ -11,7 +11,6 @@ import io.github.javiewer.adapter.item.DownloadLink
 import io.github.javiewer.network.provider.DownloadLinkProvider
 import io.github.javiewer.view.decoration.DownloadItemDecoration
 import io.github.javiewer.view.listener.BasicOnScrollListener
-import okhttp3.ResponseBody
 
 /**
  * 下载链接列表 Fragment，展示指定种子搜索站点的搜索结果。
@@ -52,28 +51,15 @@ class DownloadFragment : RecyclerFragment<DownloadLink, LinearLayoutManager>() {
         setOnRefreshListener { getOnScrollListener()?.refresh() }
 
         addOnScrollListener(object : BasicOnScrollListener<DownloadLink>(viewLifecycleOwner.lifecycleScope) {
-            override suspend fun loadData(page: Int): ResponseBody? = provider?.search(keyword, page)
+            override suspend fun loadData(page: Int): List<DownloadLink>? {
+                val searchProvider = provider ?: return null
+                val body = searchProvider.search(keyword, page) ?: return null
+                return body.use { searchProvider.parseDownloadLinks(it.string()) }
+            }
             override fun getLayoutManager() = this@DownloadFragment.getLayoutManager()
             override fun getRefreshLayout() = this@DownloadFragment.mRefreshLayout
             override fun getItems() = this@DownloadFragment.getItems()
             override fun getAdapter() = this@DownloadFragment.getAdapter()
-
-            override fun onResult(response: ResponseBody) {
-                super.onResult(response)
-                val downloads = try {
-                    provider?.parseDownloadLinks(response.string()) ?: return
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to parse download links", e)
-                    return
-                }
-                val pos = getItems().size
-                if (downloads.isEmpty()) {
-                    setEnd(true)
-                } else {
-                    getItems().addAll(downloads)
-                    getAdapter()?.notifyItemRangeInserted(pos, downloads.size)
-                }
-            }
 
             override fun onExceptionCaught(t: Throwable) {
                 super.onExceptionCaught(t)

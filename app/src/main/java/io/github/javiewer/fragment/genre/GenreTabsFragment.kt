@@ -7,22 +7,26 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
-import io.github.javiewer.JAViewer
+import dagger.hilt.android.AndroidEntryPoint
 import io.github.javiewer.adapter.ViewPagerAdapter
 import io.github.javiewer.databinding.FragmentGenreBinding
 import io.github.javiewer.fragment.ExtendedAppBarFragment
-import io.github.javiewer.network.provider.AVMOProvider
+import io.github.javiewer.repository.MovieRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 类别标签页 Fragment，加载类别数据并为每个类别组创建 [GenreFragment] 标签。
  *
- * 使用协程异步加载类别页面 HTML，解析后动态创建 ViewPager 标签。
+ * 通过 [MovieRepository] 调用类别接口，加载完成后动态创建 ViewPager 标签。
  * 加载完成前显示 ProgressBar，完成后显示 TabLayout。
  */
+@AndroidEntryPoint
 class GenreTabsFragment : ExtendedAppBarFragment() {
+
+    @Inject lateinit var movieRepository: MovieRepository
 
     private var _binding: FragmentGenreBinding? = null
     private val binding get() = _binding!!
@@ -42,17 +46,11 @@ class GenreTabsFragment : ExtendedAppBarFragment() {
 
         genreJob = viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val html = JAViewer.SERVICE?.getGenre()?.string()
-                if (html.isNullOrEmpty()) {
-                    Log.w(TAG, "Genre page returned empty response")
-                    showLoadError()
-                    return@launch
-                }
+                val genres = movieRepository.getGenres()
                 // 视图可能已被销毁（用户返回），此时不应再触碰 binding
                 if (_binding == null) return@launch
-                val genres = AVMOProvider.parseGenres(html)
                 if (genres.isEmpty()) {
-                    Log.w(TAG, "No genres parsed from response")
+                    Log.w(TAG, "No genres returned from api")
                     showLoadError()
                     return@launch
                 }

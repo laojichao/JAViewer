@@ -9,7 +9,6 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import okhttp3.ResponseBody
 
 /**
  * 基于协程的 RecyclerView 滚动分页监听器基类。
@@ -36,7 +35,7 @@ abstract class BasicOnScrollListener<I>(
     /** 视图是否已销毁；销毁后不再触发任何加载或 UI 更新 */
     private var cancelled = false
 
-    /** 数据源已耗尽（loadData 返回 null），不再继续请求 */
+    /** 数据源已耗尽（loadData 返回 null 或空页），不再继续请求 */
     private var exhausted = false
 
     /** 视图销毁时调用，取消进行中的网络请求 */
@@ -84,9 +83,9 @@ abstract class BasicOnScrollListener<I>(
      * 加载指定页数据（挂起函数）。
      *
      * @param page 要加载的页码
-     * @return 页面 HTML 内容，不支持时返回 null
+     * @return 当前页的数据项，不支持该页时返回 null
      */
-    abstract suspend fun loadData(page: Int): ResponseBody?
+    abstract suspend fun loadData(page: Int): List<I>?
 
     /**
      * 触发刷新，重置状态并加载第一页。
@@ -108,11 +107,16 @@ abstract class BasicOnScrollListener<I>(
         loadJob?.cancel()
         loadJob = scope.launch {
             try {
-                val body = loadData(page + 1)
+                val items = loadData(page + 1)
                 if (cancelled) return@launch
                 if (requestToken == token && page == currentPage) {
-                    if (body != null) {
-                        body.use { onResult(it) }
+                    if (items != null) {
+                        // 空页代表数据已取尽：继续请求只会得到同样的空结果
+                        if (items.isEmpty()) {
+                            exhausted = true
+                        } else {
+                            onResult(items)
+                        }
                         currentPage++
                     } else {
                         // 返回 null 表示该页不受支持（如部分站点仅提供第一页）。
@@ -142,8 +146,20 @@ abstract class BasicOnScrollListener<I>(
     /** 加载异常回调，子类可覆盖 */
     open fun onExceptionCaught(t: Throwable) {}
 
-    /** 加载结果回调，子类覆盖以解析数据 */
-    open fun onResult(response: ResponseBody) {}
+    /**
+     * 加载结果回调，默认把本页数据追加到列表。
+     *
+     * 仅在 [items] 非空时调用；空页由基类判定为数据已取尽。
+     * 子类可覆盖以自定义追加逻辑（如去重、插入动画）。
+     *
+     * @param items 本页数据
+     */
+    open fun onResult(items: List<I>) {
+        if (items.isEmpty()) return
+        val position = getItems().size
+        getItems().addAll(items)
+        getAdapter()?.notifyItemRangeInserted(position, items.size)
+    }
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
         super.onScrolled(recyclerView, dx, dy)

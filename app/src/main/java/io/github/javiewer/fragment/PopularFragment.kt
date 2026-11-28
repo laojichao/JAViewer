@@ -1,11 +1,15 @@
 package io.github.javiewer.fragment
 
-import io.github.javiewer.JAViewer
-import okhttp3.ResponseBody
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.javiewer.adapter.item.Movie
+import io.github.javiewer.repository.MovieRepository
+import javax.inject.Inject
 
-/**
- * 热门影片列表 Fragment，加载热门分页数据。
- */
+/** 热门影片列表 Fragment。 */
+@AndroidEntryPoint
 class PopularFragment : MovieFragment() {
-    override suspend fun loadData(page: Int): ResponseBody? = JAViewer.SERVICE?.getPopular(page)
+
+    @Inject lateinit var movieRepository: MovieRepository
+
+    override suspend fun loadData(page: Int): List<Movie> = movieRepository.getPopular(page)
 }

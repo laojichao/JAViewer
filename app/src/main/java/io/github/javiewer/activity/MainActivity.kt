@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Menu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.GravityCompat
 import androidx.fragment.app.Fragment
@@ -27,7 +28,7 @@ import io.github.javiewer.fragment.HomeFragment
 import io.github.javiewer.fragment.PopularFragment
 import io.github.javiewer.fragment.ReleasedFragment
 import io.github.javiewer.fragment.genre.GenreTabsFragment
-import io.github.javiewer.network.BasicService
+import io.github.javiewer.network.avmoo.AvmooUrl
 import io.github.javiewer.repository.ConfigRepository
 import io.github.javiewer.repository.DataSourceRepository
 import io.github.javiewer.view.SimpleSearchView
@@ -79,6 +80,7 @@ class MainActivity : SecureActivity() {
     private lateinit var fragmentManager: FragmentManager
     private var savedState: Bundle? = null
     private var firstClick: Long = 0
+    private lateinit var drawerToggle: ActionBarDrawerToggle
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,9 +93,20 @@ class MainActivity : SecureActivity() {
             return
         }
 
-        JAViewer.recreateService()
+        JAViewer.onDataSourceChanged()
         savedState = savedInstanceState
         setSupportActionBar(binding.appBarMain.toolbar)
+        // MaterialDrawer 9 的 SliderView 不负责工具栏图标，
+        // 需由 ActionBarDrawerToggle 提供汉堡按钮并同步抽屉开关状态。
+        drawerToggle = ActionBarDrawerToggle(
+            this,
+            binding.drawerLayout,
+            binding.appBarMain.toolbar,
+            R.string.navigation_drawer_open,
+            R.string.navigation_drawer_close
+        )
+        binding.drawerLayout.addDrawerListener(drawerToggle)
+        drawerToggle.syncState()
         initFragments()
         buildDrawer()
 
@@ -324,7 +337,7 @@ class MainActivity : SecureActivity() {
                         MovieListActivity.newIntent(
                             this@MainActivity,
                             "$query 的搜索结果",
-                            "$link${BasicService.LANGUAGE_NODE}/search/${URLEncoder.encode(query, "UTF-8")}"
+                            "$link/${AvmooUrl.LANG}/search/${URLEncoder.encode(query, "UTF-8")}"
                         )
                     )
                 } catch (_: Exception) {
@@ -365,7 +378,7 @@ class MainActivity : SecureActivity() {
                 val newSource = sources.getOrNull(which) ?: return@setItems
                 if (newSource.link == current.link) return@setItems
                 configRepository.setDataSource(newSource)
-                JAViewer.recreateService()
+                JAViewer.onDataSourceChanged()
                 restart()
             }
             .create()

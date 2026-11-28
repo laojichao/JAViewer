@@ -66,7 +66,7 @@
                 android:id="@+id/action_empty_btn"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_toStartOf="@+id/action_voice_btn"
+                android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Clear"

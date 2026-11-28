@@ -126,7 +126,7 @@ class StartActivity : AppCompatActivity() {
 
     /** 跳转到主页 */
     private fun start() {
-        JAViewer.recreateService()
+        JAViewer.onDataSourceChanged()
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }

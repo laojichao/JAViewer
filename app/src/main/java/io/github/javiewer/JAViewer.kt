@@ -9,7 +9,6 @@ import android.os.Environment
 import android.util.Log
 import dagger.hilt.android.HiltAndroidApp
 import io.github.javiewer.adapter.item.DataSource
-import io.github.javiewer.network.BasicService
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
@@ -55,11 +54,6 @@ class JAViewer : Application() {
         @JvmField
         @Volatile
         var CONFIGURATIONS: Configurations? = null
-
-        /** 当前 BasicService 实例，基于当前数据源 URL 创建 */
-        @JvmField
-        @Volatile
-        var SERVICE: BasicService? = null
 
         /** 域名重写映射表（旧域名 -> 当前域名），由 [io.github.javiewer.repository.DataSourceRepository] 管理 */
         @JvmField
@@ -133,7 +127,7 @@ class JAViewer : Application() {
          * 写入 DataStore 的同时同步到此处。
          *
          * 迁移后 DataStore 是数据源的唯一持久化真相，但静态路径
-         * （[recreateService]、[io.github.javiewer.di.NetworkModule]）运行在
+         * （[onDataSourceChanged]、[io.github.javiewer.di.NetworkModule]）运行在
          * 无协程上下文的场景，无法阻塞读取 DataStore。若不同步，
          * JSON 中的旧值会让这些路径指向已废弃的域名。
          */
@@ -150,33 +144,26 @@ class JAViewer : Application() {
         fun getDataSource(): DataSource = currentDataSource ?: CONFIGURATIONS?.getDataSource() ?: DataSource.AVMO
 
         /**
-         * 重建 [BasicService] 实例，基于当前数据源的 URL。
-         * 数据源切换后需调用此方法。
-         *
-         * 使用全局共享的 [httpClient]，已包含域名重写与 Cookie 管理。
-         * 新代码应通过 Hilt 注入 [BasicService]。
-         */
-        /**
          * 数据源代次。
          *
-         * 每次重建 [SERVICE]（即数据源可能变更）时自增。列表类 Fragment
-         * 用它判断「已缓存的数据是否仍属于当前数据源」：
+         * 数据源变更时自增。列表类 Fragment 用它判断
+         * 「已缓存的数据是否仍属于当前数据源」：
          * 若不一致，必须丢弃缓存并重新加载，否则切换数据源后
          * 用户看到的仍是旧站点的内容。
          */
         @JvmField
         val dataSourceGeneration = java.util.concurrent.atomic.AtomicLong(0)
 
+        /**
+         * 数据源变更后的通知入口。
+         *
+         * 接口客户端按请求实时创建（见 [io.github.javiewer.di.NetworkModule]），
+         * 这里只需推进代次，让列表类 Fragment 丢弃属于旧数据源的缓存。
+         */
         @JvmStatic
-        fun recreateService() {
-            val link = getDataSource().link ?: return
-            Log.d(TAG, "recreateService: $link")
+        fun onDataSourceChanged() {
+            Log.d(TAG, "onDataSourceChanged: ${getDataSource().link}")
             dataSourceGeneration.incrementAndGet()
-            SERVICE = retrofit2.Retrofit.Builder()
-                .baseUrl(link)
-                .client(httpClient)
-                .build()
-                .create(BasicService::class.java)
         }
 
         /**

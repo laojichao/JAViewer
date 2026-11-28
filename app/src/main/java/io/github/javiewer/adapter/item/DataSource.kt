@@ -17,22 +17,22 @@ import kotlinx.parcelize.Parcelize
 data class DataSource(
     var name: String = "",
     var legacies: List<String>? = null,
-    override var link: String? = null
-) : Linkable(link), Parcelable {
+    var link: String? = null
+) : Parcelable {
 
     override fun toString(): String = name
 
     companion object {
         /** 日本有码数据源 */
         @JvmField
-        val AVMO = DataSource("AVMOO 日本", link = "https://avos.pw")
+        val AVMO = DataSource("AVMOO 日本", link = "https://avmoo.shop")
 
         /** 日本无码数据源 */
         @JvmField
-        val AVSO = DataSource("AVSOX 日本无码", link = "https://avso.club")
+        val AVSO = DataSource("AVSOX 日本无码", link = "https://avsox.click")
 
         /** 欧美数据源 */
         @JvmField
-        val AVXO = DataSource("AVMEMO 欧美", link = "https://avxo.pw")
+        val AVXO = DataSource("AVMEMO 欧美", link = "https://avmemo.asia")
     }
 }

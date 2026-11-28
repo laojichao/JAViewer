@@ -5,7 +5,7 @@ import kotlinx.parcelize.Parcelize
 /**
  * 影片详情数据模型，包含从详情页解析出的完整信息。
  *
- * 由 [io.github.javiewer.network.provider.AVMOProvider.parseMoviesDetail] 解析 HTML 生成。
+ * 由 [io.github.javiewer.network.avmoo.AvmooMapper.toMovieDetail] 映射接口数据生成。
  *
  * @property title 影片标题
  * @property coverUrl 大封面图 URL
